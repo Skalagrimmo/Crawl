@@ -223,7 +223,7 @@ fun TerminalPortraitLayout(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp)
+                .height(148.dp)
                 .border(BorderStroke(1.2.dp, CyberPrimary.copy(alpha = 0.4f)), RoundedCornerShape(12.dp))
                 .background(CyberSurface)
                 .padding(6.dp),
@@ -280,15 +280,15 @@ fun TerminalPortraitLayout(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    DPadButton("▲", "move_up") { viewModel.movePlayer(0, -1) }
+                    DPadButton("▲", "move_up", buttonSize = 40.dp) { viewModel.movePlayer(0, -1) }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DPadButton("◀", "move_left") { viewModel.movePlayer(-1, 0) }
+                        DPadButton("◀", "move_left", buttonSize = 40.dp) { viewModel.movePlayer(-1, 0) }
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(CyberSecondary.copy(alpha = 0.2f))
                                 .border(BorderStroke(1.2.dp, CyberSecondary), RoundedCornerShape(6.dp))
@@ -297,9 +297,9 @@ fun TerminalPortraitLayout(
                         ) {
                             Text("LIFT", fontSize = 9.sp, color = CyberSecondary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
-                        DPadButton("▶", "move_right") { viewModel.movePlayer(1, 0) }
+                        DPadButton("▶", "move_right", buttonSize = 40.dp) { viewModel.movePlayer(1, 0) }
                     }
-                    DPadButton("▼", "move_down") { viewModel.movePlayer(0, 1) }
+                    DPadButton("▼", "move_down", buttonSize = 40.dp) { viewModel.movePlayer(0, 1) }
                 }
 
                 // Right Quick Actions & Status Info
@@ -484,23 +484,23 @@ fun TerminalLandscapeLayout(
 
                     // Right Thumb: Ergonomic Continuous D-Pad + LIFT
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        DPadButton("▲", "move_up") { viewModel.movePlayer(0, -1) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DPadButton("◀", "move_left") { viewModel.movePlayer(-1, 0) }
+                        DPadButton("▲", "move_up", buttonSize = 36.dp) { viewModel.movePlayer(0, -1) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DPadButton("◀", "move_left", buttonSize = 36.dp) { viewModel.movePlayer(-1, 0) }
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(36.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(CyberSecondary.copy(alpha = 0.15f))
                                     .border(BorderStroke(1.dp, CyberSecondary), RoundedCornerShape(6.dp))
                                     .clickable { viewModel.activateElevator() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("LIFT", fontSize = 9.sp, color = CyberSecondary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Text("LIFT", fontSize = 8.sp, color = CyberSecondary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             }
-                            DPadButton("▶", "move_right") { viewModel.movePlayer(1, 0) }
+                            DPadButton("▶", "move_right", buttonSize = 36.dp) { viewModel.movePlayer(1, 0) }
                         }
-                        DPadButton("▼", "move_down") { viewModel.movePlayer(0, 1) }
+                        DPadButton("▼", "move_down", buttonSize = 36.dp) { viewModel.movePlayer(0, 1) }
                     }
                 }
             }
@@ -539,7 +539,12 @@ fun Modifier.mapSwipeControls(onSwipe: (dx: Int, dy: Int) -> Unit): Modifier = t
 
 // Custom D-Pad continuous tactile button helper (Hold down to step continuously)
 @Composable
-fun DPadButton(label: String, testTag: String, onClick: () -> Unit) {
+fun DPadButton(
+    label: String,
+    testTag: String,
+    buttonSize: androidx.compose.ui.unit.Dp = 40.dp,
+    onClick: () -> Unit
+) {
     var isPressed by remember { mutableStateOf(false) }
 
     LaunchedEffect(isPressed) {
@@ -553,17 +558,28 @@ fun DPadButton(label: String, testTag: String, onClick: () -> Unit) {
         }
     }
 
+    val btnBgAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 0.35f else 0.10f,
+        animationSpec = tween(durationMillis = 80, easing = LinearEasing),
+        label = "dpad_alpha"
+    )
+    val btnBorderAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 1.0f else 0.5f,
+        animationSpec = tween(durationMillis = 80, easing = LinearEasing),
+        label = "dpad_border_alpha"
+    )
+
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isPressed) CyberPrimary.copy(alpha = 0.35f) else CyberPrimary.copy(alpha = 0.1f))
+            .size(buttonSize)
+            .clip(RoundedCornerShape(6.dp))
+            .background(CyberPrimary.copy(alpha = btnBgAlpha))
             .border(
                 BorderStroke(
-                    1.5.dp,
-                    if (isPressed) CyberPrimary else CyberPrimary.copy(alpha = 0.5f)
+                    1.2.dp,
+                    CyberPrimary.copy(alpha = btnBorderAlpha)
                 ),
-                RoundedCornerShape(8.dp)
+                RoundedCornerShape(6.dp)
             )
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -583,7 +599,7 @@ fun DPadButton(label: String, testTag: String, onClick: () -> Unit) {
         Text(
             text = label,
             color = if (isPressed) Color.White else CyberPrimary,
-            fontSize = 18.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold
         )
     }
@@ -776,7 +792,7 @@ fun CombatOverlay(cs: CombatState, stats: PlayerStats, viewModel: GameViewModel,
 
     LaunchedEffect(cs.logs.size) {
         if (cs.logs.isNotEmpty()) {
-            consoleListState.animateScrollToItem(cs.logs.size - 1)
+            consoleListState.scrollToItem(cs.logs.size - 1)
         }
     }
 
@@ -1248,37 +1264,99 @@ fun Cyber2DMapCanvas(
         lightingManager.generateLightSources(worldState)
     }
 
-    // 1. Smooth 120ms Movement Tweening for smooth 2.5D position transitions
+    // 1. Fast primitive boolean/float array lookup caches (0 allocation per frame)
+    val gridW = worldState.width
+    val gridH = worldState.height
+    val totalTiles = gridW * gridH
+
+    val exploredArray = remember(worldState.explored, gridW, gridH) {
+        val arr = BooleanArray(totalTiles)
+        for (p in worldState.explored) {
+            val idx = p.first + p.second * gridW
+            if (idx in 0 until totalTiles) arr[idx] = true
+        }
+        arr
+    }
+
+    val wallsArray = remember(worldState.walls, gridW, gridH) {
+        val arr = BooleanArray(totalTiles)
+        for (p in worldState.walls) {
+            val idx = p.first + p.second * gridW
+            if (idx in 0 until totalTiles) arr[idx] = true
+        }
+        arr
+    }
+
+    val roadArray = remember(worldState.roadTiles, gridW, gridH) {
+        val arr = BooleanArray(totalTiles)
+        for (p in worldState.roadTiles) {
+            val idx = p.first + p.second * gridW
+            if (idx in 0 until totalTiles) arr[idx] = true
+        }
+        arr
+    }
+
+    val waterArray = remember(worldState.waterTiles, gridW, gridH) {
+        val arr = BooleanArray(totalTiles)
+        for (p in worldState.waterTiles) {
+            val idx = p.first + p.second * gridW
+            if (idx in 0 until totalTiles) arr[idx] = true
+        }
+        arr
+    }
+
+    val lightArray = remember(lightMap, gridW, gridH) {
+        val arr = FloatArray(totalTiles) { 0.35f }
+        for ((p, light) in lightMap) {
+            val idx = p.first + p.second * gridW
+            if (idx in 0 until totalTiles) arr[idx] = light
+        }
+        arr
+    }
+
+    val roomTypeArray = remember(worldState.rooms, gridW, gridH) {
+        val arr = Array<RoomType?>(totalTiles) { null }
+        for (room in worldState.rooms) {
+            for (rx in room.x until (room.x + room.w)) {
+                for (ry in room.y until (room.y + room.h)) {
+                    val idx = rx + ry * gridW
+                    if (idx in 0 until totalTiles) arr[idx] = room.type
+                }
+            }
+        }
+        arr
+    }
+
+    val currentRoom = remember(worldState.playerX, worldState.playerY, worldState.rooms) {
+        worldState.rooms.find { it.contains(worldState.playerX, worldState.playerY) }
+    }
+
+    // Reusable graphics path to avoid GC churn
+    val reusablePath = remember { androidx.compose.ui.graphics.Path() }
+
+    // Low-cost fast linear movement interpolation (80ms)
     val animatedPlayerX by animateFloatAsState(
         targetValue = worldState.playerX.toFloat(),
-        animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = 80, easing = LinearEasing),
         label = "player_x"
     )
     val animatedPlayerY by animateFloatAsState(
         targetValue = worldState.playerY.toFloat(),
-        animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = 80, easing = LinearEasing),
         label = "player_y"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "map_anim")
-    val pulseAnim by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
+    // Low-cost alpha-fade transition for night vision / atmospheric overlay state
+    val nightVisionAlphaFade by animateFloatAsState(
+        targetValue = if (playerStats.isNightVisionActive) 0.85f else 0.0f,
+        animationSpec = tween(durationMillis = 120, easing = LinearEasing),
+        label = "nv_fade"
     )
-    val rotateAnim by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotate"
-    )
+
+    // Static turn-based pulse & step seed (eliminates continuous 60fps infinite re-renders on low-RAM devices)
+    val turnSeed = (worldState.playerX * 13 + worldState.playerY * 19 + worldState.explored.size).toFloat()
+    val pulseAnim = 0.85f
+    val rotateAnim = turnSeed
 
     val zoneThemeColor = when (worldState.zone) {
         ZoneType.BUILDING -> CyberPrimary
@@ -1286,7 +1364,7 @@ fun Cyber2DMapCanvas(
         ZoneType.CITY -> CyberSecondary
     }
 
-    // 2. Wall Occlusion Logic (Project Zomboid style: detects if player is behind a wall)
+    // Wall Occlusion Logic
     val playerTileX = animatedPlayerX.toInt()
     val playerTileY = animatedPlayerY.toInt()
     val isPlayerBehindWall = worldState.walls.any { (wx, wy) ->
@@ -1300,16 +1378,12 @@ fun Cyber2DMapCanvas(
 
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val gridW = worldState.width
-            val gridH = worldState.height
-
-            // Base isometric tile dimensions (2:1 classic perspective)
+            // Base isometric tile dimensions
             val maxIsoSpan = gridW + gridH
             val baseIsoTileW = (size.width / (maxIsoSpan * 0.55f)).coerceIn(32f, 60f)
             val baseIsoTileH = baseIsoTileW * 0.5f
             val baseWallHeight = baseIsoTileH * 2.2f
 
-            // Center camera smoothly around interpolated player position
             val centerX = size.width / 2f
             val centerY = size.height / 2f
 
@@ -1319,70 +1393,67 @@ fun Cyber2DMapCanvas(
             val camOffsetX = centerX - playerIsoX
             val camOffsetY = centerY - playerIsoY + baseIsoTileH * 1.5f
 
-            // Background Digital Grid Lines
-            val bgRows = (size.height / 24f).toInt()
-            val bgCols = (size.width / 24f).toInt()
+            // Background Grid Lines
+            val bgRows = (size.height / 32f).toInt()
+            val bgCols = (size.width / 32f).toInt()
             for (r in 0..bgRows) {
                 drawLine(
                     color = Color(0x0A00FFCC),
-                    start = Offset(0f, r * 24f),
-                    end = Offset(size.width, r * 24f),
+                    start = Offset(0f, r * 32f),
+                    end = Offset(size.width, r * 32f),
                     strokeWidth = 1f
                 )
             }
             for (c in 0..bgCols) {
                 drawLine(
                     color = Color(0x0A00FFCC),
-                    start = Offset(c * 24f, 0f),
-                    end = Offset(c * 24f, size.height),
+                    start = Offset(c * 32f, 0f),
+                    end = Offset(c * 32f, size.height),
                     strokeWidth = 1f
                 )
             }
 
-            // Helper to build diamond polygon path
+            // Allocation-free diamond helper
             fun drawDiamond(
-                top: Offset, right: Offset, bottom: Offset, left: Offset,
+                tX: Float, tY: Float, rX: Float, rY: Float, bX: Float, bY: Float, lX: Float, lY: Float,
                 fillColor: Color, borderColor: Color? = null, borderWidth: Float = 1f
             ) {
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(top.x, top.y)
-                    lineTo(right.x, right.y)
-                    lineTo(bottom.x, bottom.y)
-                    lineTo(left.x, left.y)
-                    close()
-                }
-                drawPath(path = p, color = fillColor)
-                borderColor?.let {
-                    drawPath(path = p, color = it, style = Stroke(width = borderWidth))
+                reusablePath.reset()
+                reusablePath.moveTo(tX, tY)
+                reusablePath.lineTo(rX, rY)
+                reusablePath.lineTo(bX, bY)
+                reusablePath.lineTo(lX, lY)
+                reusablePath.close()
+                drawPath(path = reusablePath, color = fillColor)
+                if (borderColor != null) {
+                    drawPath(path = reusablePath, color = borderColor, style = Stroke(width = borderWidth))
                 }
             }
 
-            // Helper to draw quad face
+            // Allocation-free quad helper
             fun drawQuad(
-                p1: Offset, p2: Offset, p3: Offset, p4: Offset,
+                x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, x4: Float, y4: Float,
                 fillColor: Color, borderColor: Color? = null, borderWidth: Float = 1f
             ) {
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(p1.x, p1.y)
-                    lineTo(p2.x, p2.y)
-                    lineTo(p3.x, p3.y)
-                    lineTo(p4.x, p4.y)
-                    close()
-                }
-                drawPath(path = p, color = fillColor)
-                borderColor?.let {
-                    drawPath(path = p, color = it, style = Stroke(width = borderWidth))
+                reusablePath.reset()
+                reusablePath.moveTo(x1, y1)
+                reusablePath.lineTo(x2, y2)
+                reusablePath.lineTo(x3, y3)
+                reusablePath.lineTo(x4, y4)
+                reusablePath.close()
+                drawPath(path = reusablePath, color = fillColor)
+                if (borderColor != null) {
+                    drawPath(path = reusablePath, color = borderColor, style = Stroke(width = borderWidth))
                 }
             }
 
-            // Helper to render the Hero character sprite unit
+            // Hero character sprite rendering
             fun drawHeroUnit(hBx: Float, hBy: Float, hIsoW: Float, hIsoH: Float, alphaFactor: Float) {
                 val heroH = hIsoH * 1.9f
                 val perspDx = (hBx - centerX) * 0.06f
                 val perspDy = (hBy - centerY) * 0.04f
                 val heroCenter = Offset(hBx + perspDx, hBy - heroH + perspDy)
 
-                // Hero Floor Shadow & Stealth/Shield Ring
                 drawOval(
                     color = Color.Black.copy(alpha = 0.65f * alphaFactor),
                     topLeft = Offset(hBx - hIsoW * 0.4f, hBy - hIsoH * 0.25f),
@@ -1397,19 +1468,17 @@ fun Cyber2DMapCanvas(
                     style = Stroke(width = 2f)
                 )
 
-                // Hero Cyber-Ninja Body
-                val hTop = Offset(heroCenter.x, heroCenter.y - hIsoH * 0.45f)
-                val hRight = Offset(heroCenter.x + hIsoW * 0.28f, heroCenter.y)
-                val hBottom = Offset(heroCenter.x, heroCenter.y + hIsoH * 0.45f)
-                val hLeft = Offset(heroCenter.x - hIsoW * 0.28f, heroCenter.y)
+                drawDiamond(
+                    heroCenter.x, heroCenter.y - hIsoH * 0.45f,
+                    heroCenter.x + hIsoW * 0.28f, heroCenter.y,
+                    heroCenter.x, heroCenter.y + hIsoH * 0.45f,
+                    heroCenter.x - hIsoW * 0.28f, heroCenter.y,
+                    heroMainColor.copy(alpha = alphaFactor), CyberSecondary.copy(alpha = alphaFactor), 2f
+                )
 
-                drawDiamond(hTop, hRight, hBottom, hLeft, heroMainColor.copy(alpha = alphaFactor), CyberSecondary.copy(alpha = alphaFactor), 2f)
-
-                // Cyber Visor Head Unit
                 drawCircle(CyberSecondary.copy(alpha = alphaFactor), hIsoW * 0.16f, heroCenter)
                 drawCircle(Color.White.copy(alpha = alphaFactor), hIsoW * 0.07f, heroCenter)
 
-                // Flashlight Cone Visual on Hero
                 val dx = worldState.playerDirection.first
                 val dy = worldState.playerDirection.second
                 if (dx != 0 || dy != 0) {
@@ -1417,14 +1486,12 @@ fun Cyber2DMapCanvas(
                     val aimIsoY = (dx + dy) * (hIsoH * 1.2f)
                     val coneColor = if (playerStats.isNightVisionActive) Color(0xFF00FF66) else Color.White
 
-                    // Render Flashlight Light Cone
-                    val conePath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(heroCenter.x, heroCenter.y)
-                        lineTo(heroCenter.x + aimIsoX - aimIsoY * 0.5f, heroCenter.y + aimIsoY + aimIsoX * 0.5f)
-                        lineTo(heroCenter.x + aimIsoX + aimIsoY * 0.5f, heroCenter.y + aimIsoY - aimIsoX * 0.5f)
-                        close()
-                    }
-                    drawPath(conePath, coneColor.copy(alpha = 0.22f * alphaFactor))
+                    reusablePath.reset()
+                    reusablePath.moveTo(heroCenter.x, heroCenter.y)
+                    reusablePath.lineTo(heroCenter.x + aimIsoX - aimIsoY * 0.5f, heroCenter.y + aimIsoY + aimIsoX * 0.5f)
+                    reusablePath.lineTo(heroCenter.x + aimIsoX + aimIsoY * 0.5f, heroCenter.y + aimIsoY - aimIsoX * 0.5f)
+                    reusablePath.close()
+                    drawPath(reusablePath, coneColor.copy(alpha = 0.22f * alphaFactor))
 
                     drawLine(
                         color = coneColor.copy(alpha = alphaFactor),
@@ -1439,9 +1506,10 @@ fun Cyber2DMapCanvas(
             val heroBy = camOffsetY + (animatedPlayerX + animatedPlayerY) * (baseIsoTileH / 2f)
             val heroDepthSum = (animatedPlayerX + animatedPlayerY).toInt()
 
-            // 3. Render Static Light Source Ground Glow Pools (Streetlights / Neon Signs)
+            // Light Source Pools
             lightSources.forEach { source ->
-                if (worldState.explored.contains(source.position)) {
+                val sIdx = source.position.first + source.position.second * gridW
+                if (sIdx in 0 until totalTiles && exploredArray[sIdx]) {
                     val sx = source.position.first
                     val sy = source.position.second
                     val sbx = camOffsetX + (sx - sy) * (baseIsoTileW / 2f)
@@ -1464,137 +1532,253 @@ fun Cyber2DMapCanvas(
                 }
             }
 
-            // 3. PAINTER'S ALGORITHM ORDER with Foreshortening Perspective Scaling & Room Highlighting
-            // Draw Room Outlines on Floor Canvas
+            // Room Outlines
             for (room in worldState.rooms) {
                 val rx = room.x
                 val ry = room.y
                 val rw = room.w
                 val rh = room.h
 
-                // Room boundary vertices in Isometric Space
-                val rTop = Offset(camOffsetX + (rx - ry) * (baseIsoTileW / 2f), camOffsetY + (rx + ry) * (baseIsoTileH / 2f) - baseIsoTileH / 2f)
-                val rRight = Offset(camOffsetX + (rx + rw - ry) * (baseIsoTileW / 2f), camOffsetY + (rx + rw + ry) * (baseIsoTileH / 2f))
-                val rBottom = Offset(camOffsetX + (rx + rw - (ry + rh)) * (baseIsoTileW / 2f), camOffsetY + (rx + rw + ry + rh) * (baseIsoTileH / 2f) + baseIsoTileH / 2f)
-                val rLeft = Offset(camOffsetX + (rx - (ry + rh)) * (baseIsoTileW / 2f), camOffsetY + (rx + ry + rh) * (baseIsoTileH / 2f))
+                val tX = camOffsetX + (rx - ry) * (baseIsoTileW / 2f)
+                val tY = camOffsetY + (rx + ry) * (baseIsoTileH / 2f) - baseIsoTileH / 2f
+                val rX = camOffsetX + (rx + rw - ry) * (baseIsoTileW / 2f)
+                val rY = camOffsetY + (rx + rw + ry) * (baseIsoTileH / 2f)
+                val bX = camOffsetX + (rx + rw - (ry + rh)) * (baseIsoTileW / 2f)
+                val bY = camOffsetY + (rx + rw + ry + rh) * (baseIsoTileH / 2f) + baseIsoTileH / 2f
+                val lX = camOffsetX + (rx - (ry + rh)) * (baseIsoTileW / 2f)
+                val lY = camOffsetY + (rx + ry + rh) * (baseIsoTileH / 2f)
 
                 val highlightColor = if (room.isDangerZone) Color.Red.copy(alpha = 0.45f) else CyberPrimary.copy(alpha = 0.35f)
-                drawDiamond(rTop, rRight, rBottom, rLeft, highlightColor.copy(alpha = 0.05f), highlightColor, 2f)
+                drawDiamond(tX, tY, rX, rY, bX, bY, lX, lY, highlightColor.copy(alpha = 0.05f), highlightColor, 2f)
             }
 
-            for (sum in 0 until (gridW + gridH - 1)) {
-                
-                // Draw Hero at its exact depth order in the painter pass
+            // Camera Viewport Culling calculations
+            val pX = animatedPlayerX.toInt()
+            val pY = animatedPlayerY.toInt()
+            val playerSum = pX + pY
+            val playerDiff = pX - pY
+
+            val maxDiffRange = (size.width / (baseIsoTileW * 0.7f)).toInt() + 4
+            val maxSumRange = (size.height / (baseIsoTileH * 0.7f)).toInt() + 6
+
+            val minSum = (playerSum - maxSumRange).coerceAtLeast(0)
+            val maxSum = (playerSum + maxSumRange).coerceAtMost(gridW + gridH - 2)
+
+            for (sum in minSum..maxSum) {
                 if (sum == heroDepthSum) {
                     val heroForeshortening = (1.0f + ((heroBy - centerY) * 0.0015f)).coerceIn(0.85f, 1.25f)
                     drawHeroUnit(heroBx, heroBy, baseIsoTileW * heroForeshortening, baseIsoTileH * heroForeshortening, heroAlpha)
                 }
 
-                for (x in 0..sum) {
+                val minX = maxOf(0, sum - (gridH - 1))
+                val maxX = minOf(gridW - 1, sum)
+
+                for (x in minX..maxX) {
                     val y = sum - x
-                    if (x < 0 || x >= gridW || y < 0 || y >= gridH) continue
+                    val diff = x - y
+                    if (kotlin.math.abs(diff - playerDiff) > maxDiffRange) continue
 
-                    val pos = Pair(x, y)
-                    val isExplored = worldState.explored.contains(pos)
+                    val idx = x + y * gridW
+                    val isExplored = exploredArray[idx]
 
-                    // Base tile origin in isometric space
                     val bx = camOffsetX + (x - y) * (baseIsoTileW / 2f)
                     val by = camOffsetY + (x + y) * (baseIsoTileH / 2f)
 
-                    // Foreshortening Camera Scale: objects further down screen are slightly larger
                     val foreshorteningScale = (1.0f + ((by - centerY) * 0.0015f)).coerceIn(0.85f, 1.25f)
                     val isoTileW = baseIsoTileW * foreshorteningScale
                     val isoTileH = baseIsoTileH * foreshorteningScale
                     val wallHeight = baseWallHeight * foreshorteningScale
 
-                    // Diamond floor vertices
-                    val pTop = Offset(bx, by - isoTileH / 2f)
-                    val pRight = Offset(bx + isoTileW / 2f, by)
-                    val pBottom = Offset(bx, by + isoTileH / 2f)
-                    val pLeft = Offset(bx - isoTileW / 2f, by)
-
-                    // Culling: check if tile is near screen bounds
-                    if (bx < -isoTileW * 2 || bx > size.width + isoTileW * 2 ||
-                        by < -isoTileH * 3 || by > size.height + isoTileH * 3) {
-                        continue
-                    }
+                    val pTopX = bx
+                    val pTopY = by - isoTileH / 2f
+                    val pRightX = bx + isoTileW / 2f
+                    val pRightY = by
+                    val pBottomX = bx
+                    val pBottomY = by + isoTileH / 2f
+                    val pLeftX = bx - isoTileW / 2f
+                    val pLeftY = by
 
                     if (!isExplored) {
-                        drawDiamond(pTop, pRight, pBottom, pLeft, Color(0xFF030308), Color(0x1000FFCC), 0.5f)
+                        drawDiamond(pTopX, pTopY, pRightX, pRightY, pBottomX, pBottomY, pLeftX, pLeftY, Color(0xFF030308), Color(0x1000FFCC), 0.5f)
                         continue
                     }
 
-                    val isWall = worldState.walls.contains(pos)
-                    val isRoad = worldState.roadTiles.contains(pos)
-                    val isWater = worldState.waterTiles.contains(pos)
-                    val tileLight = lightMap[pos] ?: 0.35f
+                    val isWall = wallsArray[idx]
+                    val isRoad = roadArray[idx]
+                    val isWater = waterArray[idx]
+                    val tileLight = lightArray[idx]
 
-                    // GTA2 / MGS Perspective Shift Vector relative to camera center
                     val perspDx = (bx - centerX) * 0.06f
                     val perspDy = (by - centerY) * 0.04f
 
                     if (isWall) {
-                        // --- MGS-LIKE PSEUDO-3D EXTRUDED WALL BLOCK ---
-                        val rTop = Offset(pTop.x + perspDx, pTop.y - wallHeight + perspDy)
-                        val rRight = Offset(pRight.x + perspDx, pRight.y - wallHeight + perspDy)
-                        val rBottom = Offset(pBottom.x + perspDx, pBottom.y - wallHeight + perspDy)
-                        val rLeft = Offset(pLeft.x + perspDx, pLeft.y - wallHeight + perspDy)
+                        val isFrontCutawayWall = currentRoom != null && (
+                            x in (currentRoom.x - 1)..(currentRoom.x + currentRoom.w) &&
+                            y in (currentRoom.y - 1)..(currentRoom.y + currentRoom.h) &&
+                            (x + y >= currentRoom.centerX + currentRoom.centerY)
+                        )
+
+                        val effectiveWallH = if (isFrontCutawayWall) wallHeight * 0.3f else wallHeight
+                        val wallAlpha = if (isFrontCutawayWall) 0.4f else 1.0f
+
+                        val rTopX = pTopX + perspDx
+                        val rTopY = pTopY - effectiveWallH + perspDy
+                        val rRightX = pRightX + perspDx
+                        val rRightY = pRightY - effectiveWallH + perspDy
+                        val rBottomX = pBottomX + perspDx
+                        val rBottomY = pBottomY - effectiveWallH + perspDy
+                        val rLeftX = pLeftX + perspDx
+                        val rLeftY = pLeftY - effectiveWallH + perspDy
 
                         val wallBaseColor = if (playerStats.isNightVisionActive) Color(0xFF003311) else Color(0xFF0F172A)
                         val roofBaseColor = if (playerStats.isNightVisionActive) Color(0xFF00551A) else Color(0xFF0D1B2A)
                         val borderWallColor = if (playerStats.isNightVisionActive) Color(0xFF00FF66) else zoneThemeColor.copy(alpha = (0.2f + 0.5f * tileLight))
 
-                        // 1. Left-Front Wall Face
-                        drawQuad(pLeft, pBottom, rBottom, rLeft, wallBaseColor, borderWallColor, 1f)
+                        // Left-Front Wall Quad Face
+                        drawQuad(pLeftX, pLeftY, pBottomX, pBottomY, rBottomX, rBottomY, rLeftX, rLeftY, wallBaseColor.copy(alpha = wallAlpha), borderWallColor.copy(alpha = wallAlpha), 1f)
                         
-                        // 2. Right-Front Wall Face
-                        drawQuad(pBottom, pRight, rRight, rBottom, wallBaseColor.copy(alpha = 0.9f), borderWallColor, 1f)
-
-                        // 3. Top Roof Face
-                        drawDiamond(rTop, rRight, rBottom, rLeft, roofBaseColor, borderWallColor, 1.5f)
-                        
-                        // Roof Inner Inset Pattern
-                        val inTop = Offset(rTop.x, rTop.y + isoTileH * 0.15f)
-                        val inRight = Offset(rRight.x - isoTileW * 0.15f, rRight.y)
-                        val inBottom = Offset(rBottom.x, rBottom.y - isoTileH * 0.15f)
-                        val inLeft = Offset(rLeft.x + isoTileW * 0.15f, rLeft.y)
-                        drawDiamond(inTop, inRight, inBottom, inLeft, roofBaseColor, borderWallColor, 1f)
-
-                        // Bevel Highlights
-                        drawLine(Color.White.copy(alpha = 0.35f * tileLight), pBottom, rBottom, strokeWidth = 2f)
-                        drawLine(borderWallColor, rLeft, rBottom, strokeWidth = 1.5f)
-                        drawLine(borderWallColor, rBottom, rRight, strokeWidth = 1.5f)
-
-                    } else if (isWater) {
-                        // Water Canal Tiles
-                        val waterColor = if (playerStats.isNightVisionActive) Color(0xFF004411) else Color(0xFF0369A1)
-                        drawDiamond(pTop, pRight, pBottom, pLeft, waterColor, Color.Cyan, 1.5f)
-                        drawCircle(Color.Cyan.copy(alpha = 0.4f * tileLight), isoTileW * 0.25f, Offset(bx, by))
-                    } else if (isRoad) {
-                        // City Road Tiles
-                        val roadColor = if (playerStats.isNightVisionActive) Color(0xFF002208) else Color(0xFF1E293B)
-                        drawDiamond(pTop, pRight, pBottom, pLeft, roadColor, Color(0xFF334155), 1f)
-                        // Lane Markings
-                        drawLine(Color.Yellow.copy(alpha = 0.5f * tileLight), pLeft, pRight, strokeWidth = 1.5f)
-                    } else {
-                        // --- PSEUDOISOMETRIC FLOOR TILE ---
-                        val floorFill = if (playerStats.isNightVisionActive) Color(0xFF001A08) else Color(0xFF080C16)
-                        val floorBorder = if (playerStats.isNightVisionActive) Color(0xFF00FF66).copy(alpha = 0.4f) else Color(0xFF1E293B)
-                        drawDiamond(pTop, pRight, pBottom, pLeft, floorFill, floorBorder, 1f)
-                        
-                        // Darkness Shadow Overlay for unlit tiles in normal vision
-                        if (!playerStats.isNightVisionActive && tileLight < 0.65f) {
-                            val shadowAlpha = (0.65f - tileLight).coerceIn(0f, 0.65f)
-                            drawDiamond(pTop, pRight, pBottom, pLeft, Color.Black.copy(alpha = shadowAlpha))
+                        // Illuminated Windows on Left Facade
+                        if (!isFrontCutawayWall && (x * 7 + y * 13) % 2 == 0) {
+                            val winColor = if ((x + y) % 3 == 0) Color(0xFF00E5FF) else Color(0xFFFFB700)
+                            val w1X = pLeftX * 0.55f + pBottomX * 0.45f
+                            val w1Y = (pLeftY * 0.55f + pBottomY * 0.45f) - effectiveWallH * 0.45f
+                            drawCircle(winColor.copy(alpha = 0.8f * tileLight), 2.5.dp.toPx(), Offset(w1X, w1Y))
                         }
 
-                        drawCircle(
-                            color = zoneThemeColor.copy(alpha = 0.2f * tileLight),
-                            radius = isoTileW * 0.08f,
-                            center = Offset(bx, by)
+                        // Right-Front Wall Quad Face
+                        drawQuad(pBottomX, pBottomY, pRightX, pRightY, rRightX, rRightY, rBottomX, rBottomY, wallBaseColor.copy(alpha = 0.9f * wallAlpha), borderWallColor.copy(alpha = wallAlpha), 1f)
+
+                        // Illuminated Windows on Right Facade
+                        if (!isFrontCutawayWall && (x * 11 + y * 5) % 2 == 0) {
+                            val winColor = if ((x * y) % 2 == 0) Color(0xFF00FF66) else Color(0xFFFF0077)
+                            val w1X = pBottomX * 0.55f + pRightX * 0.45f
+                            val w1Y = (pBottomY * 0.55f + pRightY * 0.45f) - effectiveWallH * 0.45f
+                            drawCircle(winColor.copy(alpha = 0.8f * tileLight), 2.5.dp.toPx(), Offset(w1X, w1Y))
+                        }
+
+                        // Horizontal Facade Trim Line
+                        val midLeftX = (pLeftX + rLeftX) / 2f
+                        val midLeftY = (pLeftY + rLeftY) / 2f
+                        val midBottomX = (pBottomX + rBottomX) / 2f
+                        val midBottomY = (pBottomY + rBottomY) / 2f
+                        val midRightX = (pRightX + rRightX) / 2f
+                        val midRightY = (pRightY + rRightY) / 2f
+                        drawLine(borderWallColor.copy(alpha = 0.5f * wallAlpha), Offset(midLeftX, midLeftY), Offset(midBottomX, midBottomY), strokeWidth = 1f)
+                        drawLine(borderWallColor.copy(alpha = 0.5f * wallAlpha), Offset(midBottomX, midBottomY), Offset(midRightX, midRightY), strokeWidth = 1f)
+
+                        // Top Roof Face
+                        drawDiamond(rTopX, rTopY, rRightX, rRightY, rBottomX, rBottomY, rLeftX, rLeftY, roofBaseColor.copy(alpha = wallAlpha), borderWallColor.copy(alpha = wallAlpha), 1.5f)
+
+                        // Roof Inset
+                        drawDiamond(
+                            rTopX, rTopY + isoTileH * 0.15f,
+                            rRightX - isoTileW * 0.15f, rRightY,
+                            rBottomX, rBottomY - isoTileH * 0.15f,
+                            rLeftX + isoTileW * 0.15f, rLeftY,
+                            roofBaseColor.copy(alpha = wallAlpha), borderWallColor.copy(alpha = wallAlpha), 1f
                         )
 
-                        // A) Elevator Portal
+                        // Rooftop HVAC or Antenna Mast Architecture
+                        if (!isFrontCutawayWall) {
+                            if ((x * 13 + y * 17) % 7 == 0) {
+                                val hvacW = isoTileW * 0.28f
+                                val hvacH = isoTileH * 0.28f
+                                val rCenterX = (rTopX + rBottomX) / 2f
+                                val rCenterY = (rTopY + rBottomY) / 2f
+                                drawRect(
+                                    color = Color(0xFF1E293B),
+                                    topLeft = Offset(rCenterX - hvacW / 2f, rCenterY - hvacH / 2f),
+                                    size = androidx.compose.ui.geometry.Size(hvacW, hvacH)
+                                )
+                                drawRect(
+                                    color = CyberSecondary.copy(alpha = 0.8f),
+                                    topLeft = Offset(rCenterX - hvacW / 2f, rCenterY - hvacH / 2f),
+                                    size = androidx.compose.ui.geometry.Size(hvacW, hvacH),
+                                    style = Stroke(width = 1f)
+                                )
+                            } else if ((x * 7 + y * 23) % 11 == 0) {
+                                val rCenterX = (rTopX + rBottomX) / 2f
+                                val rCenterY = (rTopY + rBottomY) / 2f
+                                val tipY = rCenterY - isoTileH * 1.2f
+                                drawLine(CyberPrimary, Offset(rCenterX, rCenterY), Offset(rCenterX, tipY), strokeWidth = 1.5f)
+                                drawCircle(Color.Red.copy(alpha = 0.5f + 0.5f * pulseAnim), 3.dp.toPx(), Offset(rCenterX, tipY))
+                            }
+                        }
+
+                        drawLine(Color.White.copy(alpha = 0.35f * tileLight * wallAlpha), Offset(pBottomX, pBottomY), Offset(rBottomX, rBottomY), strokeWidth = 2f)
+                        drawLine(borderWallColor.copy(alpha = wallAlpha), Offset(rLeftX, rLeftY), Offset(rBottomX, rBottomY), strokeWidth = 1.5f)
+                        drawLine(borderWallColor.copy(alpha = wallAlpha), Offset(rBottomX, rBottomY), Offset(rRightX, rRightY), strokeWidth = 1.5f)
+
+                    } else if (isWater) {
+                        val waterColor = if (playerStats.isNightVisionActive) Color(0xFF004411) else Color(0xFF0369A1)
+                        drawDiamond(pTopX, pTopY, pRightX, pRightY, pBottomX, pBottomY, pLeftX, pLeftY, waterColor, Color.Cyan, 1.5f)
+                        drawCircle(Color.Cyan.copy(alpha = 0.4f * tileLight), isoTileW * 0.25f, Offset(bx, by))
+                    } else if (isRoad) {
+                        val roadColor = if (playerStats.isNightVisionActive) Color(0xFF002208) else Color(0xFF1E293B)
+                        drawDiamond(pTopX, pTopY, pRightX, pRightY, pBottomX, pBottomY, pLeftX, pLeftY, roadColor, Color(0xFF334155), 1f)
+                        drawLine(Color.Yellow.copy(alpha = 0.5f * tileLight), Offset(pLeftX, pLeftY), Offset(pRightX, pRightY), strokeWidth = 1.5f)
+                    } else {
+                        val roomType = roomTypeArray[idx]
+                        
+                        val (floorFill, floorBorder) = when {
+                            playerStats.isNightVisionActive -> Pair(Color(0xFF001A08), Color(0xFF00FF66).copy(alpha = 0.4f))
+                            roomType == RoomType.SERVER_FARM -> Pair(Color(0xFF081020), Color(0xFF00E5FF).copy(alpha = 0.4f))
+                            roomType == RoomType.SECURITY -> Pair(Color(0xFF200810), Color(0xFFFF0055).copy(alpha = 0.4f))
+                            roomType == RoomType.ARMORY -> Pair(Color(0xFF1E1608), Color(0xFFFFB700).copy(alpha = 0.4f))
+                            roomType == RoomType.MEDBAY -> Pair(Color(0xFF061B18), Color(0xFF00FFCC).copy(alpha = 0.4f))
+                            roomType == RoomType.STORAGE -> Pair(Color(0xFF18120A), Color(0xFFF97316).copy(alpha = 0.4f))
+                            roomType == RoomType.OFFICE -> Pair(Color(0xFF120C1F), Color(0xFFA855F7).copy(alpha = 0.4f))
+                            roomType == RoomType.COMMERCIAL -> Pair(Color(0xFF1C0A20), Color(0xFFEC4899).copy(alpha = 0.4f))
+                            roomType == RoomType.PARK -> Pair(Color(0xFF081C0E), Color(0xFF22C55E).copy(alpha = 0.4f))
+                            else -> Pair(Color(0xFF080C16), Color(0xFF1E293B))
+                        }
+
+                        drawDiamond(pTopX, pTopY, pRightX, pRightY, pBottomX, pBottomY, pLeftX, pLeftY, floorFill, floorBorder, 1f)
+
+                        if (!playerStats.isNightVisionActive && tileLight < 0.65f) {
+                            val shadowAlpha = (0.65f - tileLight).coerceIn(0f, 0.65f)
+                            drawDiamond(pTopX, pTopY, pRightX, pRightY, pBottomX, pBottomY, pLeftX, pLeftY, Color.Black.copy(alpha = shadowAlpha))
+                        }
+
+                        when (roomType) {
+                            RoomType.SERVER_FARM -> {
+                                drawLine(Color(0xFF00E5FF).copy(alpha = 0.25f * tileLight), Offset(pLeftX, pLeftY), Offset(pRightX, pRightY), strokeWidth = 1f)
+                                drawLine(Color(0xFF00E5FF).copy(alpha = 0.25f * tileLight), Offset(pTopX, pTopY), Offset(pBottomX, pBottomY), strokeWidth = 1f)
+                                drawCircle(Color(0xFF00E5FF).copy(alpha = 0.4f * tileLight), isoTileW * 0.06f, Offset(bx, by))
+                            }
+                            RoomType.SECURITY -> {
+                                drawLine(Color.Red.copy(alpha = 0.35f * tileLight * pulseAnim), Offset(pLeftX, pLeftY), Offset(pRightX, pRightY), strokeWidth = 1.2f)
+                            }
+                            RoomType.ARMORY -> {
+                                drawLine(Color(0xFFFFB700).copy(alpha = 0.3f * tileLight), Offset(bx - isoTileW * 0.2f, by), Offset(bx, by - isoTileH * 0.2f), strokeWidth = 1.5f)
+                                drawLine(Color(0xFFFFB700).copy(alpha = 0.3f * tileLight), Offset(bx, by + isoTileH * 0.2f), Offset(bx + isoTileW * 0.2f, by), strokeWidth = 1.5f)
+                            }
+                            RoomType.MEDBAY -> {
+                                if (x % 3 == 0 && y % 3 == 0) {
+                                    val crossSize = isoTileW * 0.18f
+                                    drawLine(Color(0xFF00FF99).copy(alpha = 0.6f * tileLight), Offset(bx - crossSize, by), Offset(bx + crossSize, by), strokeWidth = 2f)
+                                    drawLine(Color(0xFF00FF99).copy(alpha = 0.6f * tileLight), Offset(bx, by - crossSize * 0.5f), Offset(bx, by + crossSize * 0.5f), strokeWidth = 2f)
+                                }
+                            }
+                            RoomType.STORAGE -> {
+                                drawCircle(Color(0xFFF97316).copy(alpha = 0.35f * tileLight), isoTileW * 0.08f, Offset(bx, by))
+                            }
+                            RoomType.PARK -> {
+                                drawCircle(Color(0xFF22C55E).copy(alpha = 0.35f * tileLight), isoTileW * 0.08f, Offset(bx - 3f, by - 2f))
+                                drawCircle(Color(0xFF22C55E).copy(alpha = 0.35f * tileLight), isoTileW * 0.08f, Offset(bx + 3f, by + 2f))
+                            }
+                            else -> {
+                                drawCircle(
+                                    color = zoneThemeColor.copy(alpha = 0.2f * tileLight),
+                                    radius = isoTileW * 0.08f,
+                                    center = Offset(bx, by)
+                                )
+                            }
+                        }
+
+                        val pos = Pair(x, y)
+
+                        // Elevator Portal
                         if (pos == worldState.exitPosition) {
                             val beamHeight = isoTileH * 2.5f
                             val topCenter = Offset(bx + perspDx, by - beamHeight + perspDy)
@@ -1609,25 +1793,27 @@ fun Cyber2DMapCanvas(
                             drawCircle(CyberSecondary.copy(alpha = 0.3f), isoTileW * 0.45f, topCenter)
                         }
 
-                        // B) Doors
+                        // Doors
                         worldState.doors[pos]?.let { door ->
                             val doorHeight = isoTileH * 1.8f
-                            val doorTopLeft = Offset(pLeft.x + perspDx, pLeft.y - doorHeight + perspDy)
-                            val doorTopRight = Offset(pRight.x + perspDx, pRight.y - doorHeight + perspDy)
+                            val doorTopLeftX = pLeftX + perspDx
+                            val doorTopLeftY = pLeftY - doorHeight + perspDy
+                            val doorTopRightX = pRightX + perspDx
+                            val doorTopRightY = pRightY - doorHeight + perspDy
 
                             val doorColor = if (playerStats.isThermalActive) Color(0xFFFF5500) else if (door.isLocked) CyberTertiary else CyberSecondary
                             if (door.isLocked) {
-                                drawQuad(pLeft, pRight, doorTopRight, doorTopLeft, doorColor.copy(alpha = 0.4f * pulseAnim), doorColor, 2f)
-                                drawLine(doorColor, pLeft, doorTopLeft, strokeWidth = 3f)
-                                drawLine(doorColor, pRight, doorTopRight, strokeWidth = 3f)
+                                drawQuad(pLeftX, pLeftY, pRightX, pRightY, doorTopRightX, doorTopRightY, doorTopLeftX, doorTopLeftY, doorColor.copy(alpha = 0.4f * pulseAnim), doorColor, 2f)
+                                drawLine(doorColor, Offset(pLeftX, pLeftY), Offset(doorTopLeftX, doorTopLeftY), strokeWidth = 3f)
+                                drawLine(doorColor, Offset(pRightX, pRightY), Offset(doorTopRightX, doorTopRightY), strokeWidth = 3f)
                             } else {
-                                drawLine(doorColor, pLeft, doorTopLeft, strokeWidth = 2.5f)
-                                drawLine(doorColor, pRight, doorTopRight, strokeWidth = 2.5f)
-                                drawLine(doorColor, doorTopLeft, doorTopRight, strokeWidth = 1.5f)
+                                drawLine(doorColor, Offset(pLeftX, pLeftY), Offset(doorTopLeftX, doorTopLeftY), strokeWidth = 2.5f)
+                                drawLine(doorColor, Offset(pRightX, pRightY), Offset(doorTopRightX, doorTopRightY), strokeWidth = 2.5f)
+                                drawLine(doorColor, Offset(doorTopLeftX, doorTopLeftY), Offset(doorTopRightX, doorTopRightY), strokeWidth = 1.5f)
                             }
                         }
 
-                        // C) Loot Chests, Terminals & Interactive Items
+                        // Loot Chests
                         worldState.loot[pos]?.let { lootType ->
                             val lootColor = when (lootType) {
                                 LootType.CREDITS -> Color(0xFFFFD700)
@@ -1644,7 +1830,8 @@ fun Cyber2DMapCanvas(
 
                             val hoverY = sin((rotateAnim * 0.05f).toDouble()).toFloat() * 4f
                             val chestH = isoTileH * 0.8f
-                            val lootCenter = Offset(bx + perspDx, by - chestH - hoverY + perspDy)
+                            val lootCenterX = bx + perspDx
+                            val lootCenterY = by - chestH - hoverY + perspDy
 
                             drawOval(
                                 color = Color.Black.copy(alpha = 0.5f),
@@ -1652,19 +1839,21 @@ fun Cyber2DMapCanvas(
                                 size = androidx.compose.ui.geometry.Size(isoTileW * 0.5f, isoTileH * 0.3f)
                             )
 
-                            val cTop = Offset(lootCenter.x, lootCenter.y - isoTileH * 0.3f)
-                            val cRight = Offset(lootCenter.x + isoTileW * 0.2f, lootCenter.y)
-                            val cBottom = Offset(lootCenter.x, lootCenter.y + isoTileH * 0.3f)
-                            val cLeft = Offset(lootCenter.x - isoTileW * 0.2f, lootCenter.y)
-
-                            drawDiamond(cTop, cRight, cBottom, cLeft, lootColor, Color.White, 1.5f)
-                            drawCircle(lootColor.copy(alpha = 0.3f * pulseAnim), isoTileW * 0.35f, lootCenter)
+                            drawDiamond(
+                                lootCenterX, lootCenterY - isoTileH * 0.3f,
+                                lootCenterX + isoTileW * 0.2f, lootCenterY,
+                                lootCenterX, lootCenterY + isoTileH * 0.3f,
+                                lootCenterX - isoTileW * 0.2f, lootCenterY,
+                                lootColor, Color.White, 1.5f
+                            )
+                            drawCircle(lootColor.copy(alpha = 0.3f * pulseAnim), isoTileW * 0.35f, Offset(lootCenterX, lootCenterY))
                         }
 
-                        // D) Enemy Mechs
+                        // Enemy Mechs
                         worldState.enemies[pos]?.let { enemy ->
                             val mechH = isoTileH * 1.6f
-                            val enemyCenter = Offset(bx + perspDx, by - mechH + perspDy)
+                            val enemyCenterX = bx + perspDx
+                            val enemyCenterY = by - mechH + perspDy
 
                             drawOval(
                                 color = Color.Black.copy(alpha = 0.6f),
@@ -1673,25 +1862,27 @@ fun Cyber2DMapCanvas(
                             )
 
                             val enemyFill = if (playerStats.isThermalActive) Color(0xFFFF2200) else CyberTertiary
-                            val eTop = Offset(enemyCenter.x, enemyCenter.y - isoTileH * 0.4f)
-                            val eRight = Offset(enemyCenter.x + isoTileW * 0.25f, enemyCenter.y)
-                            val eBottom = Offset(enemyCenter.x, enemyCenter.y + isoTileH * 0.4f)
-                            val eLeft = Offset(enemyCenter.x - isoTileW * 0.25f, enemyCenter.y)
 
-                            drawDiamond(eTop, eRight, eBottom, eLeft, enemyFill, Color.White, 1.5f)
+                            drawDiamond(
+                                enemyCenterX, enemyCenterY - isoTileH * 0.4f,
+                                enemyCenterX + isoTileW * 0.25f, enemyCenterY,
+                                enemyCenterX, enemyCenterY + isoTileH * 0.4f,
+                                enemyCenterX - isoTileW * 0.25f, enemyCenterY,
+                                enemyFill, Color.White, 1.5f
+                            )
 
                             if (playerStats.isThermalActive) {
-                                drawCircle(Color(0xFFFF3300).copy(alpha = 0.5f * pulseAnim), isoTileW * 0.65f, enemyCenter, style = Stroke(width = 3f))
+                                drawCircle(Color(0xFFFF3300).copy(alpha = 0.5f * pulseAnim), isoTileW * 0.65f, Offset(enemyCenterX, enemyCenterY), style = Stroke(width = 3f))
                             }
                             
-                            drawCircle(Color.Red, isoTileW * 0.12f, enemyCenter)
-                            drawCircle(Color.Yellow, isoTileW * 0.05f, enemyCenter)
+                            drawCircle(Color.Red, isoTileW * 0.12f, Offset(enemyCenterX, enemyCenterY))
+                            drawCircle(Color.Yellow, isoTileW * 0.05f, Offset(enemyCenterX, enemyCenterY))
 
                             val hpRatio = (enemy.hp.toFloat() / enemy.maxHp.toFloat()).coerceIn(0f, 1f)
                             val barW = isoTileW * 0.8f
                             val barH = 4.dp.toPx()
-                            val barLeft = enemyCenter.x - barW / 2f
-                            val barTop = enemyCenter.y - isoTileH * 0.6f
+                            val barLeft = enemyCenterX - barW / 2f
+                            val barTop = enemyCenterY - isoTileH * 0.6f
 
                             drawRect(Color.Black, Offset(barLeft, barTop), androidx.compose.ui.geometry.Size(barW, barH))
                             drawRect(
@@ -1704,19 +1895,18 @@ fun Cyber2DMapCanvas(
                 }
             }
 
-            // Project Zomboid style X-Ray Translucency Ghost Overlay:
-            // If player is behind a wall, re-draw a translucent 0.6f alpha hero on top of walls
+            // Hero translucent ghost overlay if behind wall
             if (isPlayerBehindWall) {
                 val heroForeshortening = (1.0f + ((heroBy - centerY) * 0.0015f)).coerceIn(0.85f, 1.25f)
                 drawHeroUnit(heroBx, heroBy, baseIsoTileW * heroForeshortening, baseIsoTileH * heroForeshortening, 0.6f)
             }
 
-            // Dynamic Weather Particles & Atmospheric Visual System
+            // Dynamic Weather Particles System
             when (weatherState.condition) {
                 WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN, WeatherCondition.STORM -> {
-                    val count = if (weatherState.condition == WeatherCondition.STORM) 45 else if (weatherState.condition == WeatherCondition.HEAVY_RAIN) 30 else 15
+                    val count = if (weatherState.condition == WeatherCondition.STORM) 30 else if (weatherState.condition == WeatherCondition.HEAVY_RAIN) 20 else 10
                     val rainColor = if (weatherState.condition == WeatherCondition.STORM) Color(0x60E0E7FF) else Color(0x40CEF7FF)
-                    val windDx = if (weatherState.condition == WeatherCondition.STORM) -20f else -10f
+                    val windDx = if (weatherState.condition == WeatherCondition.STORM) -16f else -8f
 
                     for (i in 0 until count) {
                         val rx = ((i * 79 + (rotateAnim * 6).toInt()) % size.width.toInt()).toFloat()
@@ -1724,50 +1914,48 @@ fun Cyber2DMapCanvas(
                         drawLine(
                             color = rainColor,
                             start = Offset(rx, ry),
-                            end = Offset(rx + windDx, ry + 28f),
-                            strokeWidth = 2f
+                            end = Offset(rx + windDx, ry + 24f),
+                            strokeWidth = 1.5f
                         )
                     }
 
-                    // Storm Lightning Flash
-                    if (weatherState.condition == WeatherCondition.STORM && pulseAnim > 0.88f) {
+                    if (weatherState.condition == WeatherCondition.STORM && pulseAnim > 0.90f) {
                         drawRect(Color(0x25A855F7), Offset.Zero, size)
                     }
                 }
                 WeatherCondition.GLITCH_RAIN -> {
-                    for (i in 0..18) {
+                    for (i in 0..12) {
                         val gx = ((i * 113 + (rotateAnim * 8).toInt()) % size.width.toInt()).toFloat()
                         val gy = ((i * 61 + (rotateAnim * 5).toInt()) % size.height.toInt()).toFloat()
                         val glColor = if (i % 2 == 0) Color(0x60FF00FF) else Color(0x6000FFFF)
                         drawRect(
                             color = glColor,
                             topLeft = Offset(gx, gy),
-                            size = androidx.compose.ui.geometry.Size(12f, 4f)
+                            size = androidx.compose.ui.geometry.Size(10f, 3f)
                         )
                     }
                 }
                 WeatherCondition.FOG -> {
-                    for (i in 0..8) {
+                    for (i in 0..5) {
                         val fx = ((i * 140 + (rotateAnim * 2).toInt()) % size.width.toInt()).toFloat()
                         val fy = (i * 80 % size.height.toInt()).toFloat()
                         drawOval(
                             color = Color(0x2594A3B8),
-                            topLeft = Offset(fx - 60f, fy - 25f),
-                            size = androidx.compose.ui.geometry.Size(180f, 60f)
+                            topLeft = Offset(fx - 50f, fy - 20f),
+                            size = androidx.compose.ui.geometry.Size(140f, 50f)
                         )
                     }
                 }
                 WeatherCondition.NEON_HAZE -> {
-                    for (i in 0..12) {
+                    for (i in 0..8) {
                         val hx = ((i * 95 + (rotateAnim * 3).toInt()) % size.width.toInt()).toFloat()
                         val hy = ((i * 53 - (rotateAnim * 2).toInt()) % size.height.toInt()).toFloat()
                         val hColor = if (i % 2 == 0) Color(0x35FF00AA) else Color(0x3500E5FF)
-                        drawCircle(hColor, 18f, Offset(hx, hy))
+                        drawCircle(hColor, 14f, Offset(hx, hy))
                     }
                 }
                 WeatherCondition.CLEAR -> {
-                    // Subtle ambient cyber dust
-                    for (i in 0..6) {
+                    for (i in 0..4) {
                         val cx = ((i * 120 + (rotateAnim).toInt()) % size.width.toInt()).toFloat()
                         val cy = ((i * 90).toInt() % size.height.toInt()).toFloat()
                         drawCircle(Color(0x2000FFCC), 2.dp.toPx(), Offset(cx, cy))
@@ -1775,7 +1963,7 @@ fun Cyber2DMapCanvas(
                 }
             }
 
-            // Weather & Cyberware Color Grading Overlay
+            // Weather & Cyberware Overlay
             val tintColor = when {
                 playerStats.isNightVisionActive -> Color(0x1500FF66)
                 weatherState.condition == WeatherCondition.STORM -> Color(0x203B0764)
@@ -1787,7 +1975,7 @@ fun Cyber2DMapCanvas(
             drawRect(tintColor, Offset.Zero, size)
         }
 
-        // Floating Micro 2D Tactical Minimap Overlay (Top-Right)
+        // Fast Allocation-Free High-FPS Micro Tactical Radar Minimap
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1811,28 +1999,54 @@ fun Cyber2DMapCanvas(
                     modifier = Modifier.size(46.dp)
                 ) {
                     val mSize = minOf(size.width, size.height)
-                    val mTile = mSize / worldState.width
-                    for (mx in 0 until worldState.width) {
-                        for (my in 0 until worldState.height) {
-                            val pos = Pair(mx, my)
-                            val isExplored = worldState.explored.contains(pos)
-                            val isWall = worldState.walls.contains(pos)
-                            val color = when {
-                                !isExplored -> Color(0xFF080812)
-                                mx == worldState.playerX && my == worldState.playerY -> CyberPrimary
-                                worldState.enemies.containsKey(pos) -> CyberTertiary
-                                worldState.loot.containsKey(pos) -> Color(0xFFFFD700)
-                                pos == worldState.exitPosition -> CyberSecondary
-                                isWall -> Color(0xFF20223A)
-                                else -> Color(0xFF0A151D)
+                    val mTile = mSize / gridW
+
+                    // 1. Draw dark radar canvas background
+                    drawRect(Color(0xFF080812), Offset.Zero, size)
+
+                    // 2. Draw explored wall tiles efficiently
+                    for (x in 0 until gridW) {
+                        for (y in 0 until gridH) {
+                            val idx = x + y * gridW
+                            if (exploredArray[idx] && wallsArray[idx]) {
+                                drawRect(
+                                    color = Color(0xFF20223A),
+                                    topLeft = Offset(x * mTile, y * mTile),
+                                    size = androidx.compose.ui.geometry.Size(mTile, mTile)
+                                )
                             }
-                            drawRect(
-                                color = color,
-                                topLeft = Offset(mx * mTile, my * mTile),
-                                size = androidx.compose.ui.geometry.Size(mTile - 0.5f, mTile - 0.5f)
+                        }
+                    }
+
+                    // 3. Exit Portal
+                    val ex = worldState.exitPosition.first
+                    val ey = worldState.exitPosition.second
+                    drawCircle(
+                        color = CyberSecondary,
+                        radius = 2.5f,
+                        center = Offset(ex * mTile + mTile / 2f, ey * mTile + mTile / 2f)
+                    )
+
+                    // 4. Enemy markers
+                    for ((ePos, _) in worldState.enemies) {
+                        val eIdx = ePos.first + ePos.second * gridW
+                        if (eIdx in 0 until totalTiles && exploredArray[eIdx]) {
+                            drawCircle(
+                                color = CyberTertiary,
+                                radius = 2.0f,
+                                center = Offset(ePos.first * mTile + mTile / 2f, ePos.second * mTile + mTile / 2f)
                             )
                         }
                     }
+
+                    // 5. Player location beacon
+                    val px = worldState.playerX
+                    val py = worldState.playerY
+                    drawCircle(
+                        color = CyberPrimary,
+                        radius = 3.0f,
+                        center = Offset(px * mTile + mTile / 2f, py * mTile + mTile / 2f)
+                    )
                 }
             }
         }
