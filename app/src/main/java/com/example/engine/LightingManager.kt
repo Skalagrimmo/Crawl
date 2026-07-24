@@ -97,17 +97,19 @@ class LightingManager {
         }
 
         // Streetlights along road tiles
-        for (road in worldState.roadTiles) {
-            if ((road.first % 7 == 0) && (road.second % 7 == 0)) {
-                sources.add(
-                    LightSource(
-                        position = road,
-                        radius = 5.0f,
-                        intensity = 0.85f,
-                        colorHex = 0xFFFFD166, // Golden streetlight
-                        type = LightType.STREET
+        for (y in 0 until worldState.height) {
+            for (x in 0 until worldState.width) {
+                if (worldState.roadTiles[y][x] && (x % 7 == 0) && (y % 7 == 0)) {
+                    sources.add(
+                        LightSource(
+                            position = Pair(x, y),
+                            radius = 5.0f,
+                            intensity = 0.85f,
+                            colorHex = 0xFFFFD166, // Golden streetlight
+                            type = LightType.STREET
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -143,39 +145,47 @@ class LightingManager {
     fun computeLightMap(
         worldState: WorldState,
         nightVisionActive: Boolean = false
-    ): Map<Pair<Int, Int>, Float> {
-        val map = mutableMapOf<Pair<Int, Int>, Float>()
+    ): Array<FloatArray> {
+        val w = worldState.width
+        val h = worldState.height
+        val map = Array(h) { FloatArray(w) { 0.35f } }
+        if (w == 0 || h == 0) return map
+
         val baseAmbient = if (worldState.zone == ZoneType.CITY) 0.25f else 0.35f
         val sources = generateLightSources(worldState)
 
         // Compute light intensity for explored tiles
-        for (tile in worldState.explored) {
-            var brightness = baseAmbient
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (worldState.explored[y][x]) {
+                    var brightness = baseAmbient
 
-            if (nightVisionActive) {
-                brightness = maxOf(brightness, 0.85f)
-            } else {
-                for (source in sources) {
-                    val dx = (tile.first - source.position.first).toFloat()
-                    val dy = (tile.second - source.position.second).toFloat()
-                    val dist = sqrt(dx * dx + dy * dy)
+                    if (nightVisionActive) {
+                        brightness = maxOf(brightness, 0.85f)
+                    } else {
+                        for (source in sources) {
+                            val dx = (x - source.position.first).toFloat()
+                            val dy = (y - source.position.second).toFloat()
+                            val dist = sqrt(dx * dx + dy * dy)
 
-                    if (dist <= source.radius) {
-                        val falloff = (1.0f - dist / source.radius).coerceIn(0.0f, 1.0f)
-                        
-                        // Check cone direction if source is directional (e.g. Flashlight)
-                        var directionBonus = 1.0f
-                        if (source.direction != null && source.direction != Pair(0, 0)) {
-                            val dot = (dx * source.direction.first + dy * source.direction.second) / (dist.coerceAtLeast(0.1f))
-                            directionBonus = if (dot > 0.3f) 1.4f else 0.3f
+                            if (dist <= source.radius) {
+                                val falloff = (1.0f - dist / source.radius).coerceIn(0.0f, 1.0f)
+                                
+                                // Check cone direction if source is directional (e.g. Flashlight)
+                                var directionBonus = 1.0f
+                                if (source.direction != null && source.direction != Pair(0, 0)) {
+                                    val dot = (dx * source.direction.first + dy * source.direction.second) / (dist.coerceAtLeast(0.1f))
+                                    directionBonus = if (dot > 0.3f) 1.4f else 0.3f
+                                }
+
+                                brightness += source.intensity * falloff * directionBonus
+                            }
                         }
-
-                        brightness += source.intensity * falloff * directionBonus
                     }
+
+                    map[y][x] = brightness.coerceIn(0.0f, 1.0f)
                 }
             }
-
-            map[tile] = brightness.coerceIn(0.0f, 1.0f)
         }
 
         return map
@@ -183,14 +193,16 @@ class LightingManager {
 
     fun getPlayerLightExposure(
         playerPos: Pair<Int, Int>,
-        lightMap: Map<Pair<Int, Int>, Float>
+        lightMap: Array<FloatArray>
     ): Float {
-        return lightMap[playerPos] ?: 0.35f
+        val x = playerPos.first
+        val y = playerPos.second
+        return if (y in lightMap.indices && x in lightMap[y].indices) lightMap[y][x] else 0.35f
     }
 
     fun getEnemyDetectionMultiplier(
         playerPos: Pair<Int, Int>,
-        lightMap: Map<Pair<Int, Int>, Float>,
+        lightMap: Array<FloatArray>,
         weather: WeatherCondition
     ): Float {
         val lightLevel = getPlayerLightExposure(playerPos, lightMap)

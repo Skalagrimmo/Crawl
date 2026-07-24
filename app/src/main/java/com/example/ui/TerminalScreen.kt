@@ -55,6 +55,7 @@ fun TerminalScreen(viewModel: GameViewModel) {
     val hackingState by viewModel.hackingState.collectAsState()
     val shopActive by viewModel.shopActive.collectAsState()
     val logs by viewModel.terminalLogs.collectAsState()
+    val lightMap by viewModel.lightMap.collectAsState()
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -100,6 +101,7 @@ fun TerminalScreen(viewModel: GameViewModel) {
                 playerStats = playerStats,
                 worldState = worldState,
                 weatherState = weatherState,
+                lightMap = lightMap,
                 viewModel = viewModel
             )
         } else {
@@ -107,6 +109,7 @@ fun TerminalScreen(viewModel: GameViewModel) {
                 playerStats = playerStats,
                 worldState = worldState,
                 weatherState = weatherState,
+                lightMap = lightMap,
                 viewModel = viewModel
             )
         }
@@ -132,6 +135,7 @@ fun TerminalPortraitLayout(
     playerStats: PlayerStats,
     worldState: WorldState,
     weatherState: WeatherState,
+    lightMap: Array<FloatArray>,
     viewModel: GameViewModel
 ) {
     Column(
@@ -142,7 +146,7 @@ fun TerminalPortraitLayout(
             .navigationBarsPadding()
     ) {
         // 1. Top Atmospheric Weather & Status HUD Bar
-        TopStatusBar(playerStats, weatherState, worldState, viewModel)
+        TopStatusBar(playerStats, weatherState, worldState, lightMap, viewModel)
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -161,6 +165,7 @@ fun TerminalPortraitLayout(
                 worldState = worldState,
                 weatherState = weatherState,
                 playerStats = playerStats,
+                lightMap = lightMap,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -223,14 +228,14 @@ fun TerminalPortraitLayout(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
+                .wrapContentHeight()
                 .border(BorderStroke(1.2.dp, CyberPrimary.copy(alpha = 0.4f)), RoundedCornerShape(12.dp))
                 .background(CyberSurface)
-                .padding(6.dp),
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -275,20 +280,20 @@ fun TerminalPortraitLayout(
                     }
                 }
 
-                // Center Ergonomic Continuous D-Pad
+                // Center Ergonomic Continuous D-Pad (Up, Down, Left, Right identical 38.dp size)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    DPadButton("▲", "move_up", buttonSize = 40.dp) { viewModel.movePlayer(0, -1) }
+                    DPadButton("▲", "move_up", buttonSize = 38.dp) { viewModel.movePlayer(0, -1) }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DPadButton("◀", "move_left", buttonSize = 40.dp) { viewModel.movePlayer(-1, 0) }
+                        DPadButton("◀", "move_left", buttonSize = 38.dp) { viewModel.movePlayer(-1, 0) }
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(CyberSecondary.copy(alpha = 0.2f))
                                 .border(BorderStroke(1.2.dp, CyberSecondary), RoundedCornerShape(6.dp))
@@ -297,9 +302,9 @@ fun TerminalPortraitLayout(
                         ) {
                             Text("LIFT", fontSize = 9.sp, color = CyberSecondary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
-                        DPadButton("▶", "move_right", buttonSize = 40.dp) { viewModel.movePlayer(1, 0) }
+                        DPadButton("▶", "move_right", buttonSize = 38.dp) { viewModel.movePlayer(1, 0) }
                     }
-                    DPadButton("▼", "move_down", buttonSize = 40.dp) { viewModel.movePlayer(0, 1) }
+                    DPadButton("▼", "move_down", buttonSize = 38.dp) { viewModel.movePlayer(0, 1) }
                 }
 
                 // Right Quick Actions & Status Info
@@ -349,6 +354,7 @@ fun TerminalLandscapeLayout(
     playerStats: PlayerStats,
     worldState: WorldState,
     weatherState: WeatherState,
+    lightMap: Array<FloatArray>,
     viewModel: GameViewModel
 ) {
     Column(
@@ -359,7 +365,7 @@ fun TerminalLandscapeLayout(
             .navigationBarsPadding()
     ) {
         // Compact Status Header for Landscape
-        TopStatusBar(playerStats, weatherState, worldState, viewModel)
+        TopStatusBar(playerStats, weatherState, worldState, lightMap, viewModel)
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -385,6 +391,7 @@ fun TerminalLandscapeLayout(
                     worldState = worldState,
                     weatherState = weatherState,
                     playerStats = playerStats,
+                    lightMap = lightMap,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -607,7 +614,13 @@ fun DPadButton(
 
 // Custom status bars
 @Composable
-fun TopStatusBar(stats: PlayerStats, ws: WeatherState, world: WorldState, viewModel: GameViewModel) {
+fun TopStatusBar(
+    stats: PlayerStats,
+    ws: WeatherState,
+    world: WorldState,
+    lightMap: Array<FloatArray>,
+    viewModel: GameViewModel
+) {
     val zoneName = when (world.zone) {
         ZoneType.BUILDING -> "BLDG_0${world.currentFloor}"
         ZoneType.COLLECTORS -> "COLL_0${world.currentFloor}"
@@ -615,9 +628,6 @@ fun TopStatusBar(stats: PlayerStats, ws: WeatherState, world: WorldState, viewMo
     }
 
     val lightingManager = remember { LightingManager() }
-    val lightMap = remember(world.playerX, world.playerY, world.explored, stats.isNightVisionActive, world.enemies.size) {
-        lightingManager.computeLightMap(world, stats.isNightVisionActive)
-    }
     val lightLevel = lightingManager.getPlayerLightExposure(Pair(world.playerX, world.playerY), lightMap)
     val stealthMult = lightingManager.getEnemyDetectionMultiplier(Pair(world.playerX, world.playerY), lightMap, ws.condition)
 
@@ -1254,73 +1264,24 @@ fun Cyber2DMapCanvas(
     worldState: WorldState,
     weatherState: WeatherState,
     playerStats: PlayerStats,
+    lightMap: Array<FloatArray>,
     modifier: Modifier = Modifier
 ) {
     val lightingManager = remember { LightingManager() }
-    val lightMap = remember(worldState.playerX, worldState.playerY, worldState.explored, playerStats.isNightVisionActive, worldState.enemies.size) {
-        lightingManager.computeLightMap(worldState, playerStats.isNightVisionActive)
-    }
     val lightSources = remember(worldState.playerX, worldState.playerY, worldState.enemies.size, worldState.rooms.size) {
         lightingManager.generateLightSources(worldState)
     }
 
-    // 1. Fast primitive boolean/float array lookup caches (0 allocation per frame)
     val gridW = worldState.width
     val gridH = worldState.height
-    val totalTiles = gridW * gridH
-
-    val exploredArray = remember(worldState.explored, gridW, gridH) {
-        val arr = BooleanArray(totalTiles)
-        for (p in worldState.explored) {
-            val idx = p.first + p.second * gridW
-            if (idx in 0 until totalTiles) arr[idx] = true
-        }
-        arr
-    }
-
-    val wallsArray = remember(worldState.walls, gridW, gridH) {
-        val arr = BooleanArray(totalTiles)
-        for (p in worldState.walls) {
-            val idx = p.first + p.second * gridW
-            if (idx in 0 until totalTiles) arr[idx] = true
-        }
-        arr
-    }
-
-    val roadArray = remember(worldState.roadTiles, gridW, gridH) {
-        val arr = BooleanArray(totalTiles)
-        for (p in worldState.roadTiles) {
-            val idx = p.first + p.second * gridW
-            if (idx in 0 until totalTiles) arr[idx] = true
-        }
-        arr
-    }
-
-    val waterArray = remember(worldState.waterTiles, gridW, gridH) {
-        val arr = BooleanArray(totalTiles)
-        for (p in worldState.waterTiles) {
-            val idx = p.first + p.second * gridW
-            if (idx in 0 until totalTiles) arr[idx] = true
-        }
-        arr
-    }
-
-    val lightArray = remember(lightMap, gridW, gridH) {
-        val arr = FloatArray(totalTiles) { 0.35f }
-        for ((p, light) in lightMap) {
-            val idx = p.first + p.second * gridW
-            if (idx in 0 until totalTiles) arr[idx] = light
-        }
-        arr
-    }
 
     val roomTypeArray = remember(worldState.rooms, gridW, gridH) {
-        val arr = Array<RoomType?>(totalTiles) { null }
+        val arr = Array<RoomType?>(gridW * gridH) { null }
         for (room in worldState.rooms) {
             for (rx in room.x until (room.x + room.w)) {
                 for (ry in room.y until (room.y + room.h)) {
                     val idx = rx + ry * gridW
-                    if (idx in 0 until totalTiles) arr[idx] = room.type
+                    if (idx in arr.indices) arr[idx] = room.type
                 }
             }
         }
@@ -1354,7 +1315,7 @@ fun Cyber2DMapCanvas(
     )
 
     // Static turn-based pulse & step seed (eliminates continuous 60fps infinite re-renders on low-RAM devices)
-    val turnSeed = (worldState.playerX * 13 + worldState.playerY * 19 + worldState.explored.size).toFloat()
+    val turnSeed = (worldState.playerX * 13 + worldState.playerY * 19).toFloat()
     val pulseAnim = 0.85f
     val rotateAnim = turnSeed
 
@@ -1364,15 +1325,27 @@ fun Cyber2DMapCanvas(
         ZoneType.CITY -> CyberSecondary
     }
 
-    // Wall Occlusion Logic
+    // Wall Occlusion Logic with direct 2D array lookups
     val playerTileX = animatedPlayerX.toInt()
     val playerTileY = animatedPlayerY.toInt()
-    val isPlayerBehindWall = worldState.walls.any { (wx, wy) ->
-        val wallDepth = wx + wy
-        val playerDepth = playerTileX + playerTileY
-        wallDepth > playerDepth &&
-        (wallDepth - playerDepth) <= 3 &&
-        kotlin.math.abs((wx - wy) - (playerTileX - playerTileY)) <= 2
+    var isPlayerBehindWall = false
+    val playerDepth = playerTileX + playerTileY
+    val playerDiff = playerTileX - playerTileY
+
+    for (d in 1..3) {
+        val targetDepth = playerDepth + d
+        val minX = maxOf(0, targetDepth - (gridH - 1))
+        val maxX = minOf(gridW - 1, targetDepth)
+        for (wx in minX..maxX) {
+            val wy = targetDepth - wx
+            if (kotlin.math.abs((wx - wy) - playerDiff) <= 2) {
+                if (wy in worldState.walls.indices && wx in worldState.walls[wy].indices && worldState.walls[wy][wx]) {
+                    isPlayerBehindWall = true
+                    break
+                }
+            }
+        }
+        if (isPlayerBehindWall) break
     }
     val heroAlpha = if (isPlayerBehindWall) 0.6f else 1.0f
 
@@ -1508,10 +1481,9 @@ fun Cyber2DMapCanvas(
 
             // Light Source Pools
             lightSources.forEach { source ->
-                val sIdx = source.position.first + source.position.second * gridW
-                if (sIdx in 0 until totalTiles && exploredArray[sIdx]) {
-                    val sx = source.position.first
-                    val sy = source.position.second
+                val sx = source.position.first
+                val sy = source.position.second
+                if (sy in worldState.explored.indices && sx in worldState.explored[sy].indices && worldState.explored[sy][sx]) {
                     val sbx = camOffsetX + (sx - sy) * (baseIsoTileW / 2f)
                     val sby = camOffsetY + (sx + sy) * (baseIsoTileH / 2f)
 
@@ -1578,8 +1550,7 @@ fun Cyber2DMapCanvas(
                     val diff = x - y
                     if (kotlin.math.abs(diff - playerDiff) > maxDiffRange) continue
 
-                    val idx = x + y * gridW
-                    val isExplored = exploredArray[idx]
+                    val isExplored = y in worldState.explored.indices && x in worldState.explored[y].indices && worldState.explored[y][x]
 
                     val bx = camOffsetX + (x - y) * (baseIsoTileW / 2f)
                     val by = camOffsetY + (x + y) * (baseIsoTileH / 2f)
@@ -1603,10 +1574,11 @@ fun Cyber2DMapCanvas(
                         continue
                     }
 
-                    val isWall = wallsArray[idx]
-                    val isRoad = roadArray[idx]
-                    val isWater = waterArray[idx]
-                    val tileLight = lightArray[idx]
+                    val isWall = y in worldState.walls.indices && x in worldState.walls[y].indices && worldState.walls[y][x]
+                    val isRoad = y in worldState.roadTiles.indices && x in worldState.roadTiles[y].indices && worldState.roadTiles[y][x]
+                    val isWater = y in worldState.waterTiles.indices && x in worldState.waterTiles[y].indices && worldState.waterTiles[y][x]
+                    val tileLight = if (y in lightMap.indices && x in lightMap[y].indices) lightMap[y][x] else 0.35f
+                    val idx = x + y * gridW
 
                     val perspDx = (bx - centerX) * 0.06f
                     val perspDy = (by - centerY) * 0.04f
@@ -2007,8 +1979,8 @@ fun Cyber2DMapCanvas(
                     // 2. Draw explored wall tiles efficiently
                     for (x in 0 until gridW) {
                         for (y in 0 until gridH) {
-                            val idx = x + y * gridW
-                            if (exploredArray[idx] && wallsArray[idx]) {
+                            if (y in worldState.explored.indices && x in worldState.explored[y].indices && worldState.explored[y][x] &&
+                                y in worldState.walls.indices && x in worldState.walls[y].indices && worldState.walls[y][x]) {
                                 drawRect(
                                     color = Color(0xFF20223A),
                                     topLeft = Offset(x * mTile, y * mTile),
@@ -2029,12 +2001,13 @@ fun Cyber2DMapCanvas(
 
                     // 4. Enemy markers
                     for ((ePos, _) in worldState.enemies) {
-                        val eIdx = ePos.first + ePos.second * gridW
-                        if (eIdx in 0 until totalTiles && exploredArray[eIdx]) {
+                        val exPos = ePos.first
+                        val eyPos = ePos.second
+                        if (eyPos in worldState.explored.indices && exPos in worldState.explored[eyPos].indices && worldState.explored[eyPos][exPos]) {
                             drawCircle(
                                 color = CyberTertiary,
                                 radius = 2.0f,
-                                center = Offset(ePos.first * mTile + mTile / 2f, ePos.second * mTile + mTile / 2f)
+                                center = Offset(exPos * mTile + mTile / 2f, eyPos * mTile + mTile / 2f)
                             )
                         }
                     }

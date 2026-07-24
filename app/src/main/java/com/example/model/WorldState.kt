@@ -78,9 +78,9 @@ data class DungeonResult(
     val height: Int,
     val playerStart: Pair<Int, Int>,
     val exitPosition: Pair<Int, Int>,
-    val walls: Set<Pair<Int, Int>>,
-    val roadTiles: Set<Pair<Int, Int>> = emptySet(),
-    val waterTiles: Set<Pair<Int, Int>> = emptySet(),
+    val walls: Array<BooleanArray>,
+    val roadTiles: Array<BooleanArray> = Array(height) { BooleanArray(width) },
+    val waterTiles: Array<BooleanArray> = Array(height) { BooleanArray(width) },
     val rooms: List<RoomData> = emptyList(),
     val doors: Map<Pair<Int, Int>, Door> = emptyMap(),
     val enemies: Map<Pair<Int, Int>, Enemy> = emptyMap(),
@@ -94,14 +94,14 @@ data class FloorData(
     val height: Int,
     val playerStart: Pair<Int, Int>,
     val exitPosition: Pair<Int, Int>,
-    val walls: Set<Pair<Int, Int>>,
-    val roadTiles: Set<Pair<Int, Int>> = emptySet(),
-    val waterTiles: Set<Pair<Int, Int>> = emptySet(),
+    val walls: Array<BooleanArray>,
+    val roadTiles: Array<BooleanArray> = Array(height) { BooleanArray(width) },
+    val waterTiles: Array<BooleanArray> = Array(height) { BooleanArray(width) },
     val rooms: List<RoomData> = emptyList(),
     val enemies: Map<Pair<Int, Int>, Enemy>,
     val loot: Map<Pair<Int, Int>, LootType>,
     val doors: Map<Pair<Int, Int>, Door>,
-    val explored: Set<Pair<Int, Int>>
+    val explored: Array<BooleanArray> = Array(height) { BooleanArray(width) }
 )
 
 data class WorldState(
@@ -113,13 +113,18 @@ data class WorldState(
     val width: Int = 70,
     val height: Int = 70,
     val exitPosition: Pair<Int, Int> = Pair(65, 65),
-    val walls: Set<Pair<Int, Int>> = emptySet(),
-    val roadTiles: Set<Pair<Int, Int>> = emptySet(),
-    val waterTiles: Set<Pair<Int, Int>> = emptySet(),
+    val walls: Array<BooleanArray> = Array(70) { BooleanArray(70) },
+    val roadTiles: Array<BooleanArray> = Array(70) { BooleanArray(70) },
+    val waterTiles: Array<BooleanArray> = Array(70) { BooleanArray(70) },
     val rooms: List<RoomData> = emptyList(),
     val enemies: Map<Pair<Int, Int>, Enemy> = emptyMap(),
     val loot: Map<Pair<Int, Int>, LootType> = emptyMap(),
     val doors: Map<Pair<Int, Int>, Door> = emptyMap(),
-    val explored: Set<Pair<Int, Int>> = emptySet()
-)
+    val explored: Array<BooleanArray> = Array(70) { BooleanArray(70) }
+) {
+    fun isExplored(x: Int, y: Int): Boolean = y in explored.indices && x in explored[y].indices && explored[y][x]
+    fun isWall(x: Int, y: Int): Boolean = y in walls.indices && x in walls[y].indices && walls[y][x]
+    fun isRoad(x: Int, y: Int): Boolean = y in roadTiles.indices && x in roadTiles[y].indices && roadTiles[y][x]
+    fun isWater(x: Int, y: Int): Boolean = y in waterTiles.indices && x in waterTiles[y].indices && waterTiles[y][x]
+}
 

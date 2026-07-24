@@ -1,12 +1,17 @@
 package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.engine.GameEngine
+import com.example.engine.LightingManager
 import com.example.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.random.Random
 
@@ -48,6 +53,23 @@ class GameViewModel : ViewModel() {
 
     private val _terminalLogs = MutableStateFlow<List<String>>(emptyList())
     val terminalLogs: StateFlow<List<String>> = _terminalLogs.asStateFlow()
+
+    private val lightingManager = LightingManager()
+
+    private val _lightMap = MutableStateFlow<Array<FloatArray>>(Array(0) { FloatArray(0) })
+    val lightMap: StateFlow<Array<FloatArray>> = _lightMap.asStateFlow()
+
+    private var lightJob: Job? = null
+
+    fun updateLightMapAsync() {
+        lightJob?.cancel()
+        lightJob = viewModelScope.launch(Dispatchers.Default) {
+            val currentWorld = _worldState.value
+            val nvActive = _playerStats.value.isNightVisionActive
+            val calculated = lightingManager.computeLightMap(currentWorld, nvActive)
+            _lightMap.value = calculated
+        }
+    }
 
     // --- Private Floor Cache (Lazy Loading) ---
     private val floorCache = mutableMapOf<Int, FloorData>()
@@ -109,6 +131,7 @@ class GameViewModel : ViewModel() {
         
         // Refresh weather description for the new zone
         updateWeatherDescription()
+        updateLightMapAsync()
     }
 
     // Saves current active world state into our private floor cache
@@ -140,7 +163,7 @@ class GameViewModel : ViewModel() {
         _worldState.update { it.copy(playerDirection = Pair(dx, dy)) }
 
         // Wall check
-        if (state.walls.contains(targetCoord) || targetX < 0 || targetX >= state.width || targetY < 0 || targetY >= state.height) {
+        if (targetX !in 0 until state.width || targetY !in 0 until state.height || state.walls[targetY][targetX]) {
             log("MOVE_ERR // Structural barrier detected at ($targetX, $targetY)")
             return
         }
@@ -185,7 +208,7 @@ class GameViewModel : ViewModel() {
 
         // Perform Movement
         _worldState.update {
-            val newExplored = it.explored.toMutableSet()
+            val newExplored = Array(it.height) { r -> it.explored[r].clone() }
             GameEngine.revealArea(targetX, targetY, newExplored, it.width, it.height)
             it.copy(
                 playerX = targetX,
@@ -193,6 +216,7 @@ class GameViewModel : ViewModel() {
                 explored = newExplored
             )
         }
+        updateLightMapAsync()
 
         // Check Weather effects in the City region
         applyTurnWeatherEffects()
@@ -256,6 +280,7 @@ class GameViewModel : ViewModel() {
             log("CYBERWARE // Night Vision mode ${if (next) "ACTIVATED" else "DEACTIVATED"}")
             it.copy(isNightVisionActive = next)
         }
+        updateLightMapAsync()
     }
 
     fun toggleThermalOptics() {
@@ -336,9 +361,10 @@ class GameViewModel : ViewModel() {
             }
             LootType.CAMERA -> {
                 val ws = _worldState.value
-                val newExplored = ws.explored.toMutableSet()
+                val newExplored = Array(ws.height) { r -> ws.explored[r].clone() }
                 GameEngine.revealArea(coord.first, coord.second, newExplored, ws.width, ws.height)
                 _worldState.update { it.copy(explored = newExplored) }
+                updateLightMapAsync()
                 log("SEC_CAM // Hacked security feeds! Area mapped.")
             }
             LootType.DATA_STORE -> {

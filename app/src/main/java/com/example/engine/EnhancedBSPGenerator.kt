@@ -64,12 +64,9 @@ class EnhancedBSPGenerator {
         splitTree(root, 0)
 
         val leaves = root.getLeaves()
-        val walls = mutableSetOf<Pair<Int, Int>>()
-        for (x in 0 until width) {
-            for (y in 0 until height) {
-                walls.add(Pair(x, y))
-            }
-        }
+        val walls = Array(height) { BooleanArray(width) { true } }
+        val roadTiles = Array(height) { BooleanArray(width) }
+        val waterTiles = Array(height) { BooleanArray(width) }
 
         val roomTypes = listOf(
             RoomType.SERVER_FARM,
@@ -108,7 +105,7 @@ class EnhancedBSPGenerator {
             // Carve room floor
             for (rx in roomX until roomX + roomW) {
                 for (ry in roomY until roomY + roomH) {
-                    walls.remove(Pair(rx, ry))
+                    walls[ry][rx] = false
                 }
             }
         }
@@ -124,11 +121,11 @@ class EnhancedBSPGenerator {
             val targetY = r2.centerY
 
             while (cx != targetX) {
-                walls.remove(Pair(cx, cy))
+                walls[cy][cx] = false
                 cx += if (targetX > cx) 1 else -1
             }
             while (cy != targetY) {
-                walls.remove(Pair(cx, cy))
+                walls[cy][cx] = false
                 cy += if (targetY > cy) 1 else -1
             }
         }
@@ -156,13 +153,13 @@ class EnhancedBSPGenerator {
         for (room in rooms) {
             // Find perimeter points where room wall meets corridor
             for (x in room.x until room.x + room.w) {
-                val topCoord = Pair(x, room.y - 1)
-                val bottomCoord = Pair(x, room.y + room.h)
-                if (!walls.contains(topCoord) && doors.size < 20) {
+                val topY = room.y - 1
+                val bottomY = room.y + room.h
+                if (topY in 0 until height && !walls[topY][x] && doors.size < 20) {
                     val isLocked = Random.nextFloat() < 0.35f
                     doors[Pair(x, room.y)] = Door(Pair(x, room.y), isLocked = isLocked)
                 }
-                if (!walls.contains(bottomCoord) && doors.size < 20) {
+                if (bottomY in 0 until height && !walls[bottomY][x] && doors.size < 20) {
                     val isLocked = Random.nextFloat() < 0.35f
                     doors[Pair(x, room.y + room.h - 1)] = Door(Pair(x, room.y + room.h - 1), isLocked = isLocked)
                 }
@@ -281,9 +278,9 @@ class EnhancedBSPGenerator {
         splitTree(root, 0)
 
         val leaves = root.getLeaves()
-        val walls = mutableSetOf<Pair<Int, Int>>()
-        val roadTiles = mutableSetOf<Pair<Int, Int>>()
-        val waterTiles = mutableSetOf<Pair<Int, Int>>()
+        val walls = Array(height) { BooleanArray(width) }
+        val roadTiles = Array(height) { BooleanArray(width) }
+        val waterTiles = Array(height) { BooleanArray(width) }
 
         // Start with empty terrain
         val cityTypes = listOf(
@@ -302,9 +299,9 @@ class EnhancedBSPGenerator {
             for (y in 0 until height) {
                 // Perimeter city barrier
                 if (x == 0 || x == width - 1 || y == 0 || y == height - 1) {
-                    walls.add(Pair(x, y))
+                    walls[y][x] = true
                 } else {
-                    roadTiles.add(Pair(x, y)) // Base asphalt ground
+                    roadTiles[y][x] = true // Base asphalt ground
                 }
             }
         }
@@ -331,22 +328,21 @@ class EnhancedBSPGenerator {
             // Fill block based on City Zone Type
             for (x in bx until (bx + bw)) {
                 for (y in by until (by + bh)) {
-                    val pos = Pair(x, y)
-                    roadTiles.remove(pos)
+                    roadTiles[y][x] = false
 
                     when (type) {
                         RoomType.PARK -> {
                             if ((x + y) % 5 == 0) {
-                                waterTiles.add(pos)
+                                waterTiles[y][x] = true
                             }
                         }
                         RoomType.WATER -> {
-                            waterTiles.add(pos)
+                            waterTiles[y][x] = true
                         }
                         else -> {
                             // Buildings have outer walls
                             if (x == bx || x == bx + bw - 1 || y == by || y == by + bh - 1) {
-                                walls.add(pos)
+                                walls[y][x] = true
                             }
                         }
                     }
@@ -356,7 +352,7 @@ class EnhancedBSPGenerator {
             // Metroid-style Entrance Doors for Buildings
             if (type != RoomType.PARK && type != RoomType.WATER) {
                 val doorPos = Pair(bx + bw / 2, by + bh - 1)
-                walls.remove(doorPos)
+                walls[doorPos.second][doorPos.first] = false
                 doors[doorPos] = Door(
                     position = doorPos,
                     isOpen = false,
@@ -377,7 +373,14 @@ class EnhancedBSPGenerator {
 
         var enemyCounter = 1
         for (room in rooms) {
-            val validRoads = roadTiles.filter { room.contains(it.first, it.second) }.toMutableList()
+            val validRoads = mutableListOf<Pair<Int, Int>>()
+            for (rx in room.x until room.x + room.w) {
+                for (ry in room.y until room.y + room.h) {
+                    if (roadTiles[ry][rx]) {
+                        validRoads.add(Pair(rx, ry))
+                    }
+                }
+            }
             validRoads.shuffle()
 
             if (validRoads.isNotEmpty()) {

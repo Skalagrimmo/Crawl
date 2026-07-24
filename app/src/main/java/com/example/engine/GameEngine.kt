@@ -33,8 +33,8 @@ object GameEngine {
             bspGenerator.generateBuilding(params)
         }
 
-        // Explored set starting with player's visible range around starting position
-        val explored = mutableSetOf<Pair<Int, Int>>()
+        // Explored array starting with player's visible range around starting position
+        val explored = Array(result.height) { BooleanArray(result.width) }
         revealArea(result.playerStart.first, result.playerStart.second, explored, result.width, result.height)
 
         return FloorData(
@@ -56,7 +56,7 @@ object GameEngine {
     }
 
     // Reveals a 3-4 tile radius surrounding area when exploring
-    fun revealArea(px: Int, py: Int, explored: MutableSet<Pair<Int, Int>>, width: Int, height: Int) {
+    fun revealArea(px: Int, py: Int, explored: Array<BooleanArray>, width: Int, height: Int) {
         val radius = 4
         for (dx in -radius..radius) {
             for (dy in -radius..radius) {
@@ -64,19 +64,24 @@ object GameEngine {
                 val ny = py + dy
                 if (nx in 0 until width && ny in 0 until height) {
                     if (Math.abs(dx) + Math.abs(dy) <= radius) {
-                        explored.add(Pair(nx, ny))
+                        explored[ny][nx] = true
                     }
                 }
             }
         }
     }
 
+    private fun pseudoRandomFloat(x: Int, y: Int, salt: Int): Float {
+        val hash = (x * 31 + y * 17 + salt * 101) xor 0x5bf03635
+        return (hash and 0x7FFFFFFF) / 2147483648.0f
+    }
+
     // Connects box drawing coordinates based on adjacent wall positions
-    private fun getBuildingWallChar(x: Int, y: Int, walls: Set<Pair<Int, Int>>, w: Int, h: Int): Char {
-        val u = y > 0 && (walls.contains(Pair(x, y - 1)) || y - 1 == 0)
-        val d = y < h - 1 && (walls.contains(Pair(x, y + 1)) || y + 1 == h - 1)
-        val l = x > 0 && (walls.contains(Pair(x - 1, y)) || x - 1 == 0)
-        val r = x < w - 1 && (walls.contains(Pair(x + 1, y)) || x + 1 == w - 1)
+    private fun getBuildingWallChar(x: Int, y: Int, walls: Array<BooleanArray>, w: Int, h: Int): Char {
+        val u = y > 0 && (walls[y - 1][x] || y - 1 == 0)
+        val d = y < h - 1 && (walls[y + 1][x] || y + 1 == h - 1)
+        val l = x > 0 && (walls[y][x - 1] || x - 1 == 0)
+        val r = x < w - 1 && (walls[y][x + 1] || x + 1 == w - 1)
 
         return when {
             u && d && l && r -> '╬'
@@ -96,11 +101,11 @@ object GameEngine {
         }
     }
 
-    private fun getCollectorsWallChar(x: Int, y: Int, walls: Set<Pair<Int, Int>>, w: Int, h: Int): Char {
-        val u = y > 0 && (walls.contains(Pair(x, y - 1)) || y - 1 == 0)
-        val d = y < h - 1 && (walls.contains(Pair(x, y + 1)) || y + 1 == h - 1)
-        val l = x > 0 && (walls.contains(Pair(x - 1, y)) || x - 1 == 0)
-        val r = x < w - 1 && (walls.contains(Pair(x + 1, y)) || x + 1 == w - 1)
+    private fun getCollectorsWallChar(x: Int, y: Int, walls: Array<BooleanArray>, w: Int, h: Int): Char {
+        val u = y > 0 && (walls[y - 1][x] || y - 1 == 0)
+        val d = y < h - 1 && (walls[y + 1][x] || y + 1 == h - 1)
+        val l = x > 0 && (walls[y][x - 1] || x - 1 == 0)
+        val r = x < w - 1 && (walls[y][x + 1] || x + 1 == w - 1)
 
         return when {
             u && d && l && r -> '┼'
@@ -131,7 +136,7 @@ object GameEngine {
             for (x in 0 until w) {
                 val coord = Pair(x, y)
 
-                if (!worldState.explored.contains(coord)) {
+                if (!worldState.isExplored(x, y)) {
                     sb.append("  ")
                     continue
                 }
@@ -182,13 +187,13 @@ object GameEngine {
                     x == worldState.exitPosition.first && y == worldState.exitPosition.second -> {
                         sb.append("⛛ ")
                     }
-                    worldState.waterTiles.contains(coord) -> {
+                    worldState.isWater(x, y) -> {
                         sb.append("approx ")
                     }
-                    worldState.roadTiles.contains(coord) -> {
+                    worldState.isRoad(x, y) -> {
                         sb.append("░░")
                     }
-                    worldState.walls.contains(coord) -> {
+                    worldState.isWall(x, y) -> {
                         val wallChar = when (worldState.zone) {
                             ZoneType.BUILDING -> getBuildingWallChar(x, y, worldState.walls, w, h)
                             ZoneType.COLLECTORS -> getCollectorsWallChar(x, y, worldState.walls, w, h)
@@ -200,10 +205,10 @@ object GameEngine {
                         val bgChar = when (worldState.zone) {
                             ZoneType.BUILDING -> "· "
                             ZoneType.COLLECTORS -> {
-                                if (Random(x * 31 + y * 17).nextFloat() < 0.1f) "♨ " else "· "
+                                if (pseudoRandomFloat(x, y, 1) < 0.1f) "♨ " else "· "
                             }
                             ZoneType.CITY -> {
-                                if (Random(x * 19 + y * 23).nextFloat() < 0.08f) "⁞ " else "  "
+                                if (pseudoRandomFloat(x, y, 2) < 0.08f) "⁞ " else "  "
                             }
                         }
                         sb.append(bgChar)
@@ -233,7 +238,7 @@ object GameEngine {
                     continue
                 }
 
-                if (!worldState.explored.contains(coord)) {
+                if (!worldState.isExplored(x, y)) {
                     sb.append("▒")
                     continue
                 }
@@ -255,13 +260,13 @@ object GameEngine {
                     x == worldState.exitPosition.first && y == worldState.exitPosition.second -> {
                         sb.append("⛛")
                     }
-                    worldState.walls.contains(coord) -> {
+                    worldState.isWall(x, y) -> {
                         sb.append("█")
                     }
-                    worldState.waterTiles.contains(coord) -> {
+                    worldState.isWater(x, y) -> {
                         sb.append("~")
                     }
-                    worldState.roadTiles.contains(coord) -> {
+                    worldState.isRoad(x, y) -> {
                         sb.append("=")
                     }
                     else -> {
