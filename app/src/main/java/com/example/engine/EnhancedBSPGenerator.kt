@@ -169,6 +169,7 @@ class EnhancedBSPGenerator {
         // Enemies & Loot based on room types
         val enemies = mutableMapOf<Pair<Int, Int>, Enemy>()
         val loot = mutableMapOf<Pair<Int, Int>, LootType>()
+        val surfaces = mutableMapOf<Pair<Int, Int>, TileSurface>()
 
         var enemyId = 1
         for (room in rooms) {
@@ -182,6 +183,24 @@ class EnhancedBSPGenerator {
                 }
             }
             validTiles.shuffle()
+
+            // Dynamic Weather Procedural Map Surfaces
+            val weather = params.weatherCondition
+            if (weather.mapHazardDensity > 0f) {
+                val hazardCount = (validTiles.size * weather.mapHazardDensity).toInt().coerceAtLeast(1)
+                for (h in 0 until hazardCount) {
+                    if (validTiles.isNotEmpty() && Random.nextFloat() < 0.6f) {
+                        val hazardPos = validTiles.random()
+                        val surfaceType = when (weather) {
+                            WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN -> SurfaceType.POISON
+                            WeatherCondition.FOG, WeatherCondition.NEON_HAZE -> SurfaceType.OIL
+                            WeatherCondition.STORM, WeatherCondition.GLITCH_RAIN -> SurfaceType.ELECTRIFIED_WATER
+                            else -> SurfaceType.WATER
+                        }
+                        surfaces[hazardPos] = TileSurface(type = surfaceType, duration = 99)
+                    }
+                }
+            }
 
             // Spawn thematic room objects
             when (room.type) {
@@ -226,11 +245,18 @@ class EnhancedBSPGenerator {
                     val exp = 20 + floorNum * 12
                     val credits = 30 + floorNum * 15
 
-                    val name = when (room.type) {
-                        RoomType.SECURITY -> "SecOps Sentinel v${floorNum}.0"
-                        RoomType.ARMORY -> "Heavy Enforcer Droid"
-                        RoomType.SERVER_FARM -> "A.I. Core Intruder Guard"
-                        else -> "Cyber Scrapper Unit"
+                    val archetype = when (e % 4) {
+                        0 -> EnemyArchetype.MELEE
+                        1 -> EnemyArchetype.RANGED
+                        2 -> EnemyArchetype.PYRO
+                        else -> EnemyArchetype.TOXIC
+                    }
+
+                    val name = when (archetype) {
+                        EnemyArchetype.MELEE -> "SecOps Enforcer v${floorNum}.0"
+                        EnemyArchetype.RANGED -> "Cyber Sniper Unit"
+                        EnemyArchetype.PYRO -> "Thermal Pyromancer"
+                        EnemyArchetype.TOXIC -> "Acid Scrapper Guard"
                     }
 
                     enemies[pos] = Enemy(
@@ -245,7 +271,10 @@ class EnhancedBSPGenerator {
                         expValue = exp,
                         creditValue = credits,
                         type = name,
-                        position = pos
+                        position = pos,
+                        ap = 6,
+                        maxAp = 6,
+                        archetype = archetype
                     )
                 }
             }
@@ -260,7 +289,8 @@ class EnhancedBSPGenerator {
             rooms = rooms,
             doors = doors,
             enemies = enemies,
-            loot = loot
+            loot = loot,
+            surfaces = surfaces
         )
     }
 
@@ -370,6 +400,24 @@ class EnhancedBSPGenerator {
         // Spawn Street Enemies & Terminals
         val enemies = mutableMapOf<Pair<Int, Int>, Enemy>()
         val loot = mutableMapOf<Pair<Int, Int>, LootType>()
+        val surfaces = mutableMapOf<Pair<Int, Int>, TileSurface>()
+
+        val weather = params.weatherCondition
+        if (weather.mapHazardDensity > 0f) {
+            for (rx in 2 until width - 2) {
+                for (ry in 2 until height - 2) {
+                    if (roadTiles[ry][rx] && Random.nextFloat() < weather.mapHazardDensity * 0.12f) {
+                        val surfaceType = when (weather) {
+                            WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN -> SurfaceType.POISON
+                            WeatherCondition.FOG, WeatherCondition.NEON_HAZE -> SurfaceType.OIL
+                            WeatherCondition.STORM, WeatherCondition.GLITCH_RAIN -> SurfaceType.ELECTRIFIED_WATER
+                            else -> SurfaceType.WATER
+                        }
+                        surfaces[Pair(rx, ry)] = TileSurface(type = surfaceType, duration = 99)
+                    }
+                }
+            }
+        }
 
         var enemyCounter = 1
         for (room in rooms) {
@@ -420,7 +468,8 @@ class EnhancedBSPGenerator {
             rooms = rooms,
             doors = doors,
             enemies = enemies,
-            loot = loot
+            loot = loot,
+            surfaces = surfaces
         )
     }
 }

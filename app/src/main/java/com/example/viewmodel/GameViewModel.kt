@@ -1,9 +1,12 @@
 package com.example.viewmodel
 
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.engine.GameEngine
 import com.example.engine.LightingManager
+import com.example.engine.SaveManager
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +17,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.random.Random
+
+enum class GameScreenState {
+    MAIN_MENU,
+    IN_GAME,
+    PAUSED
+}
+
+enum class SaveOverlayMode {
+    NONE,
+    SAVE_SELECT,
+    LOAD_SELECT,
+    MANUAL_HELP
+}
 
 // Represents the state of our breach protocol style hacking puzzle
 data class HackingMinigameState(
@@ -30,7 +46,18 @@ data class HackingMinigameState(
     val selectedCells: Set<Pair<Int, Int>> = emptySet()
 )
 
-class GameViewModel : ViewModel() {
+class GameViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val saveManager = SaveManager(application)
+
+    private val _gameScreenState = MutableStateFlow(GameScreenState.MAIN_MENU)
+    val gameScreenState: StateFlow<GameScreenState> = _gameScreenState.asStateFlow()
+
+    private val _saveOverlayMode = MutableStateFlow(SaveOverlayMode.NONE)
+    val saveOverlayMode: StateFlow<SaveOverlayMode> = _saveOverlayMode.asStateFlow()
+
+    private val _slotMetadataMap = MutableStateFlow<Map<Int, SaveSlotMetadata?>>(emptyMap())
+    val slotMetadataMap: StateFlow<Map<Int, SaveSlotMetadata?>> = _slotMetadataMap.asStateFlow()
 
     // --- State Split Flows ---
     private val _playerStats = MutableStateFlow(PlayerStats())
@@ -50,6 +77,9 @@ class GameViewModel : ViewModel() {
 
     private val _shopActive = MutableStateFlow(false)
     val shopActive: StateFlow<Boolean> = _shopActive.asStateFlow()
+
+    private val _augmentationActive = MutableStateFlow(false)
+    val augmentationActive: StateFlow<Boolean> = _augmentationActive.asStateFlow()
 
     private val _terminalLogs = MutableStateFlow<List<String>>(emptyList())
     val terminalLogs: StateFlow<List<String>> = _terminalLogs.asStateFlow()
@@ -78,13 +108,203 @@ class GameViewModel : ViewModel() {
         log("SYS_INIT // Booting sector crawler firmware...")
         log("DECK_SECURE // Cyberdeck online.")
         log("LOCAL_RESONANCE // Clear atmospheric static.")
+        refreshSlotMetadata()
         loadFloor(1)
+    }
+
+    // --- Menu & Save/Load System (Manual Save Only - No Autosaves) ---
+    fun refreshSlotMetadata() {
+        val map = mutableMapOf<Int, SaveSlotMetadata?>()
+        for (slotId in 1..3) {
+            map[slotId] = saveManager.getSlotMetadata(slotId)
+        }
+        _slotMetadataMap.value = map
+    }
+
+    fun startNewGame() {
+        _playerStats.value = PlayerStats()
+        _combatState.value = CombatState()
+        _hackingState.value = HackingMinigameState()
+        _shopActive.value = false
+        _augmentationActive.value = false
+        floorCache.clear()
+        loadFloor(1)
+        _gameScreenState.value = GameScreenState.IN_GAME
+        log("NEW_CAMPAIGN // Operative deployed to Sector F-1.")
+    }
+
+    fun togglePause() {
+        if (_gameScreenState.value == GameScreenState.IN_GAME) {
+            _gameScreenState.value = GameScreenState.PAUSED
+            log("SYS_PAUSE // Operation suspended.")
+        } else if (_gameScreenState.value == GameScreenState.PAUSED) {
+            _gameScreenState.value = GameScreenState.IN_GAME
+            _saveOverlayMode.value = SaveOverlayMode.NONE
+            log("SYS_RESUME // Operation resumed.")
+        }
+    }
+
+    fun openSaveOverlay(mode: SaveOverlayMode) {
+        refreshSlotMetadata()
+        _saveOverlayMode.value = mode
+    }
+
+    fun closeSaveOverlay() {
+        _saveOverlayMode.value = SaveOverlayMode.NONE
+    }
+
+    fun manualSaveToSlot(slotId: Int) {
+        val success = saveManager.saveGame(
+            slotId = slotId,
+            stats = _playerStats.value,
+            world = _worldState.value,
+            weather = _weatherState.value
+        )
+        if (success) {
+            refreshSlotMetadata()
+            log("MANUAL_SAVE_OK // Operational state written to Local Memory Slot #$slotId.")
+        } else {
+            log("SAVE_ERR // Failed to write state to local memory.")
+        }
+    }
+
+    fun manualLoadFromSlot(slotId: Int) {
+        val saveData = saveManager.loadGame(slotId)
+        if (saveData == null) {
+            log("LOAD_ERR // No save file found in Slot #$slotId.")
+            return
+        }
+
+        val worldData = saveData.worldStateData
+        val w = worldData.width
+        val h = worldData.height
+
+        val wallsArr = Array(h) { y -> BooleanArray(w) { x -> worldData.wallsFlat.getOrElse(y * w + x) { false } } }
+        val expArr = Array(h) { y -> BooleanArray(w) { x -> worldData.exploredFlat.getOrElse(y * w + x) { false } } }
+        val roadArr = Array(h) { y -> BooleanArray(w) { x -> worldData.roadFlat.getOrElse(y * w + x) { false } } }
+        val waterArr = Array(h) { y -> BooleanArray(w) { x -> worldData.waterFlat.getOrElse(y * w + x) { false } } }
+
+        val zoneEnum = try { ZoneType.valueOf(worldData.zone) } catch (e: Exception) { ZoneType.BUILDING }
+
+        val restoredEnemies = worldData.enemiesList.associate { eData ->
+            val archetypeEnum = try { EnemyArchetype.valueOf(eData.archetype) } catch(e: Exception) { EnemyArchetype.MELEE }
+            val statusEnum = eData.statusEffect?.let { try { StatusEffect.valueOf(it) } catch(e: Exception) { null } }
+            val pos = Pair(eData.x, eData.y)
+            pos to Enemy(
+                id = eData.id,
+                name = eData.name,
+                hp = eData.hp,
+                maxHp = eData.maxHp,
+                shield = eData.shield,
+                maxShield = eData.maxShield,
+                attack = eData.attack,
+                defense = eData.defense,
+                expValue = eData.expValue,
+                creditValue = eData.creditValue,
+                type = eData.type,
+                position = pos,
+                ap = eData.ap,
+                maxAp = eData.maxAp,
+                archetype = archetypeEnum,
+                statusEffect = statusEnum,
+                statusTurns = eData.statusTurns
+            )
+        }
+
+        val restoredDoors = worldData.doorsList.associate { dData ->
+            val pos = Pair(dData.x, dData.y)
+            val transZone = dData.transitionZone?.let { try { ZoneType.valueOf(it) } catch(e: Exception) { null } }
+            val targetPos = if (dData.transitionTargetX != null && dData.transitionTargetY != null) Pair(dData.transitionTargetX!!, dData.transitionTargetY!!) else null
+            pos to Door(
+                position = pos,
+                isLocked = dData.isLocked,
+                isOpen = dData.isOpen,
+                isHacked = dData.isHacked,
+                transitionZone = transZone,
+                transitionFloor = dData.transitionFloor,
+                transitionTargetPos = targetPos
+            )
+        }
+
+        val restoredSurfaces = worldData.surfacesList.associate { sData ->
+            val pos = Pair(sData.x, sData.y)
+            val sType = try { SurfaceType.valueOf(sData.type) } catch(e: Exception) { SurfaceType.NONE }
+            pos to TileSurface(type = sType, duration = sData.duration)
+        }
+
+        val restoredWorld = WorldState(
+            currentFloor = worldData.currentFloor,
+            zone = zoneEnum,
+            playerX = worldData.playerX,
+            playerY = worldData.playerY,
+            width = w,
+            height = h,
+            exitPosition = Pair(worldData.exitPositionX, worldData.exitPositionY),
+            walls = wallsArr,
+            roadTiles = roadArr,
+            waterTiles = waterArr,
+            enemies = restoredEnemies,
+            loot = worldData.lootList.associate { Pair(it.x, it.y) to try { LootType.valueOf(it.lootType) } catch(e: Exception) { LootType.CREDITS } },
+            doors = restoredDoors,
+            explored = expArr,
+            surfaces = restoredSurfaces
+        )
+
+        _playerStats.value = saveData.playerStats
+        _weatherState.value = saveData.weatherState
+        _worldState.value = restoredWorld
+
+        // Store in cache
+        floorCache[worldData.currentFloor] = FloorData(
+            floorNumber = worldData.currentFloor,
+            zone = zoneEnum,
+            width = w,
+            height = h,
+            playerStart = Pair(worldData.playerX, worldData.playerY),
+            exitPosition = Pair(worldData.exitPositionX, worldData.exitPositionY),
+            walls = wallsArr,
+            roadTiles = roadArr,
+            waterTiles = waterArr,
+            enemies = restoredWorld.enemies,
+            loot = restoredWorld.loot,
+            doors = restoredWorld.doors,
+            explored = expArr,
+            surfaces = restoredWorld.surfaces
+        )
+
+        updateLightMapAsync()
+        _gameScreenState.value = GameScreenState.IN_GAME
+        _saveOverlayMode.value = SaveOverlayMode.NONE
+        _combatState.value = CombatState()
+        _hackingState.value = HackingMinigameState()
+        _shopActive.value = false
+        _augmentationActive.value = false
+
+        log("LOAD_OK // Restored Sector F-${worldData.currentFloor} from Slot #$slotId. Welcome back, Operative.")
+    }
+
+    fun deleteSlot(slotId: Int) {
+        saveManager.deleteSlot(slotId)
+        refreshSlotMetadata()
+        log("SLOT_PURGED // Slot #$slotId cleared.")
+    }
+
+    fun returnToMainMenu() {
+        _gameScreenState.value = GameScreenState.MAIN_MENU
+        _saveOverlayMode.value = SaveOverlayMode.NONE
+        _combatState.value = CombatState()
+        _hackingState.value = HackingMinigameState()
+        _shopActive.value = false
+        _augmentationActive.value = false
+        log("MAIN_MENU // Returned to system terminal.")
     }
 
     // Exposes terminal logging
     fun log(message: String) {
         _terminalLogs.update { (it + message).takeLast(60) }
     }
+
+    fun addLog(message: String) = log(message)
 
     // --- Lazy Floor Loading Implementation ---
     fun loadFloor(floorNumber: Int) {
@@ -104,12 +324,13 @@ class GameViewModel : ViewModel() {
                     doors = cached.doors,
                     explored = cached.explored,
                     width = cached.width,
-                    height = cached.height
+                    height = cached.height,
+                    surfaces = cached.surfaces
                 )
             }
         } else {
-            log("SECTOR_GEN // Mapping unknown layer F-$floorNumber procedurally...")
-            val generated = GameEngine.generateFloor(floorNumber)
+            log("SECTOR_GEN // Mapping unknown layer F-$floorNumber procedurally [Weather: ${_weatherState.value.condition.displayName}]...")
+            val generated = GameEngine.generateFloor(floorNumber, _weatherState.value.condition)
             floorCache[floorNumber] = generated
             _worldState.update {
                 WorldState(
@@ -124,7 +345,8 @@ class GameViewModel : ViewModel() {
                     doors = generated.doors,
                     explored = generated.explored,
                     width = generated.width,
-                    height = generated.height
+                    height = generated.height,
+                    surfaces = generated.surfaces
                 )
             }
         }
@@ -151,8 +373,8 @@ class GameViewModel : ViewModel() {
 
     // --- Turn-Based Movement & Exploring Grid ---
     fun movePlayer(dx: Int, dy: Int) {
-        // If in combat, hacking, or shop, freeze movement
-        if (_combatState.value.inCombat || _hackingState.value.active || _shopActive.value) return
+        // If in combat, hacking, shop, or augmentation screen, freeze movement
+        if (_combatState.value.inCombat || _hackingState.value.active || _shopActive.value || _augmentationActive.value) return
 
         val state = _worldState.value
         val targetX = state.playerX + dx
@@ -206,14 +428,12 @@ class GameViewModel : ViewModel() {
             }
         }
 
-        // Perform Movement
+        // Perform Movement: Mutate explored in-place without copying 2D array
+        GameEngine.revealArea(targetX, targetY, state.explored, state.width, state.height)
         _worldState.update {
-            val newExplored = Array(it.height) { r -> it.explored[r].clone() }
-            GameEngine.revealArea(targetX, targetY, newExplored, it.width, it.height)
             it.copy(
                 playerX = targetX,
-                playerY = targetY,
-                explored = newExplored
+                playerY = targetY
             )
         }
         updateLightMapAsync()
@@ -242,27 +462,33 @@ class GameViewModel : ViewModel() {
         advanceWeatherTurn()
     }
 
-    // --- Weather turn-based updates & DATA_STORM effects ---
+    // --- Dynamic Weather State Manager ---
+    fun triggerWeatherShift(forcedCondition: WeatherCondition? = null) {
+        val conditions = WeatherCondition.values()
+        val nextCondition = forcedCondition ?: _weatherState.value.forecast
+        val newForecast = conditions[Random.nextInt(conditions.size)]
+        val nextTurns = 12 + Random.nextInt(15)
+
+        _weatherState.update {
+            it.copy(
+                condition = nextCondition,
+                turnsRemaining = nextTurns,
+                forecast = newForecast,
+                description = nextCondition.description
+            )
+        }
+        log("WEATHER_SHIFT // Grid environment changed to: ${nextCondition.displayName}")
+        log("WEATHER_EFFECTS // Accuracy Mod: ${(nextCondition.accuracyModifier * 100).toInt()}% | DOT: ${nextCondition.dotDamagePerTurn} HP/turn")
+        log("FORECAST // Predictive sensor reports next shift: ${newForecast.displayName}")
+
+        updateLightMapAsync()
+    }
+
     private fun advanceWeatherTurn() {
         val ws = _weatherState.value
         val remaining = ws.turnsRemaining - 1
         if (remaining <= 0) {
-            // Weather Shift to forecasted condition
-            val conditions = WeatherCondition.values()
-            val nextCondition = ws.forecast
-            val newForecast = conditions[Random.nextInt(conditions.size)]
-            val nextTurns = 12 + Random.nextInt(15)
-            
-            _weatherState.update {
-                it.copy(
-                    condition = nextCondition,
-                    turnsRemaining = nextTurns,
-                    forecast = newForecast,
-                    description = nextCondition.description
-                )
-            }
-            log("WEATHER_SHIFT // Grid environment changed to: ${nextCondition.displayName}")
-            log("FORECAST // Predictive sensor reports next shift: ${newForecast.displayName}")
+            triggerWeatherShift()
         } else {
             _weatherState.update { it.copy(turnsRemaining = remaining) }
         }
@@ -293,12 +519,38 @@ class GameViewModel : ViewModel() {
 
     private fun applyTurnWeatherEffects() {
         val ws = _weatherState.value
+        val cond = ws.condition
         val zone = _worldState.value.zone
 
-        // STORM or GLITCH_RAIN inside the CITY zone triggers movement hazards
-        if ((ws.condition == WeatherCondition.STORM || ws.condition == WeatherCondition.GLITCH_RAIN) && zone == ZoneType.CITY) {
+        // 1. Acid Rain (LIGHT_RAIN / HEAVY_RAIN) Damage Over Time
+        if (cond.dotDamagePerTurn > 0) {
+            val dot = cond.dotDamagePerTurn
+            _playerStats.update {
+                var currentShield = it.shield
+                var currentHp = it.hp
+                if (currentShield >= dot) {
+                    currentShield -= dot
+                } else {
+                    val remainder = dot - currentShield
+                    currentShield = 0
+                    currentHp = maxOf(0, currentHp - remainder)
+                }
+                it.copy(shield = currentShield, hp = currentHp)
+            }
+            log("ACID_RAIN_DOT // Corrosive downpour siphoned $dot HP/Shield units!")
+            checkPlayerDeath()
+        }
+
+        // 2. Neon Fog / Dense Smog Accuracy Warning
+        if (cond == WeatherCondition.FOG) {
+            if (Random.nextFloat() < 0.25f) {
+                log("NEON_FOG // Thick toxic smog obscures local optical sensors [-30% Accuracy]!")
+            }
+        }
+
+        // 3. Electromagnetic Storm / Glitch Static Hits
+        if ((cond == WeatherCondition.STORM || cond == WeatherCondition.GLITCH_RAIN) && zone == ZoneType.CITY) {
             if (Random.nextFloat() < 0.30f) {
-                // Hazard Triggered!
                 val hazardDmg = 8
                 _playerStats.update {
                     var currentShield = it.shield
@@ -313,8 +565,6 @@ class GameViewModel : ViewModel() {
                     it.copy(shield = currentShield, hp = currentHp)
                 }
                 log("STORM_HIT // High intensity electromagnetic static struck your systems! Suffered 8 HP/Shield damage.")
-                
-                // Potential player system death check
                 checkPlayerDeath()
             }
         }
@@ -379,177 +629,505 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    // --- Morrowind-Style Turn-Based Combat System ---
-    private fun startCombat(enemy: Enemy) {
-        _combatState.update {
-            CombatState(
-                inCombat = true,
-                activeEnemy = enemy,
-                turn = CombatTurn.PLAYER,
-                logs = listOf(
-                    "COMBAT_ENGAGED // Security Intercept!",
-                    "TARGET // ${enemy.name} (${enemy.type}) HP: ${enemy.hp} | Shield: ${enemy.shield}",
-                    "COMMAND // Standard security protocols active. Make your tactical strike."
-                )
-            )
+    // --- Divinity: Original Sin-Style Turn-Based Tactical Grid Combat System Engine ---
+    fun startCombat(initialEnemy: Enemy) {
+        val world = _worldState.value
+        val px = world.playerX
+        val py = world.playerY
+
+        // Find all active enemies within tactical combat radius (8 tiles)
+        val nearbyEnemies = world.enemies.values.filter { e ->
+            val dist = maxOf(Math.abs(e.position.first - px), Math.abs(e.position.second - py))
+            dist <= 8
         }
-        log("COMBAT_INIT // Encountered enemy: ${enemy.name}")
+
+        val queue = mutableListOf<String>()
+        queue.add("PLAYER")
+        nearbyEnemies.forEach { queue.add(it.id) }
+
+        _combatState.value = CombatState(
+            inCombat = true,
+            turn = CombatTurn.PLAYER,
+            activeEnemy = initialEnemy,
+            activeEnemyId = initialEnemy.id,
+            turnQueue = queue,
+            activeEntityIndex = 0,
+            playerAp = 6,
+            playerMaxAp = 6,
+            selectedSkill = CombatSkill.MELEE_STRIKE,
+            selectedTargetPos = initialEnemy.position,
+            roundNumber = 1,
+            logs = listOf(
+                "COMBAT_ENGAGED // Tactical Grid Combat Engaged!",
+                "TACTICS // Action Points (AP) active: 6 AP per round.",
+                "SURFACES // Fire, Poison, Electric Water & Oil surfaces react on grid!",
+                "TARGET // ${initialEnemy.name} (${initialEnemy.archetype}) HP: ${initialEnemy.hp}/${initialEnemy.maxHp}"
+            )
+        )
+        log("TACTICAL_COMBAT // Intercepted ${nearbyEnemies.size} hostiles on local grid.")
     }
 
-    fun executeCombatAction(action: String) {
-        if (!_combatState.value.inCombat) return
-        val currentCombat = _combatState.value
-        val enemy = currentCombat.activeEnemy ?: return
-        if (currentCombat.turn != CombatTurn.PLAYER) return
+    fun selectCombatSkill(skill: CombatSkill) {
+        _combatState.update { it.copy(selectedSkill = skill) }
+        log("SKILL_READY // Ready: ${skill.displayName} (${skill.apCost} AP, Range: ${skill.range})")
+    }
 
-        val pStats = _playerStats.value
-        var enemyHp = enemy.hp
-        var enemyShield = enemy.shield
-        var enemyDefense = enemy.defense
+    fun selectTargetTile(x: Int, y: Int) {
+        _combatState.update { it.copy(selectedTargetPos = Pair(x, y)) }
+    }
 
-        val actionLog = mutableListOf<String>()
-
-        // 1. Player Attack Stage
-        when (action) {
-            "QUICK_HACK" -> {
-                // Bypasses shields entirely! Deals hacking-based system damage
-                val baseDmg = pStats.hackingSkill
-                val variation = Random.nextInt(5) - 2 // -2 to +2
-                val totalDmg = maxOf(5, baseDmg + variation)
-                
-                enemyHp = maxOf(0, enemyHp - totalDmg)
-                actionLog.add("COMBAT // Injecting system Trojan... Shield bypass successful!")
-                actionLog.add("DAMAGE // Dealt $totalDmg direct system damage to ${enemy.name}.")
-            }
-            "BRUTE_FORCE" -> {
-                // High physical attack, blocked by armor defense. Hits Shield first, then HP
-                val baseAtk = (pStats.attack * pStats.weaponModMultiplier).toInt()
-                val variation = Random.nextInt(8) - 3 // -3 to +4
-                var totalDmg = maxOf(3, baseAtk + variation - enemyDefense)
-
-                actionLog.add("COMBAT // Powering weapon coil. Heavy weapon blast discharged!")
-                if (enemyShield > 0) {
-                    if (enemyShield >= totalDmg) {
-                        enemyShield -= totalDmg
-                        actionLog.add("ABSORB // Dealt $totalDmg kinetic damage. Absorbed by enemy shields.")
-                    } else {
-                        val remaining = totalDmg - enemyShield
-                        enemyShield = 0
-                        enemyHp = maxOf(0, enemyHp - remaining)
-                        actionLog.add("PIERCE // Broke enemy shields for $enemyShield. Dealt $remaining physical damage to core.")
-                    }
-                } else {
-                    enemyHp = maxOf(0, enemyHp - totalDmg)
-                    actionLog.add("DAMAGE // Dealt $totalDmg damage directly to core.")
-                }
-            }
-            "SHIELD_BREAK" -> {
-                // Decimates enemy defense and disables shields, deals very light flat damage
-                val flatDmg = 8
-                actionLog.add("COMBAT // Discharging EM disruptor pulse!")
-                if (enemyShield > 0) {
-                    actionLog.add("SHATTER // Enemy shield barrier overloaded and disabled completely!")
-                    enemyShield = 0
-                }
-                
-                // Halve the enemy armor defense permanently
-                val armorStripped = enemyDefense / 2
-                enemyDefense = maxOf(0, enemyDefense - armorStripped)
-                actionLog.add("STRIP // Enemy structural defense weakened by $armorStripped points.")
-                
-                enemyHp = maxOf(0, enemyHp - flatDmg)
-                actionLog.add("DAMAGE // Dealt $flatDmg impact damage.")
-            }
+    fun executeCombatAction(actionName: String) {
+        val skill = when (actionName) {
+            "QUICK_HACK" -> CombatSkill.POISON_DART
+            "BRUTE_FORCE" -> CombatSkill.MELEE_STRIKE
+            "SHIELD_BREAK" -> CombatSkill.SHOCK_PULSE
+            "RANGED_SHOT" -> CombatSkill.RANGED_SHOT
+            "FIREBALL" -> CombatSkill.FIREBALL
+            "TELEPORT" -> CombatSkill.TELEPORT
+            "SHIELD_REPAIR" -> CombatSkill.SHIELD_REPAIR
+            else -> CombatSkill.MELEE_STRIKE
         }
+        val target = _combatState.value.selectedTargetPos ?: _combatState.value.activeEnemy?.position ?: Pair(_worldState.value.playerX + 1, _worldState.value.playerY)
+        executeSelectedSkillOnTarget(target.first, target.second, skill)
+    }
 
-        // Check if enemy dead
-        if (enemyHp <= 0) {
-            // Victory phase!
-            actionLog.add("SUCCESS // Threat neutralized. Recovering credits and clearing sector grid...")
-            _combatState.update { it.copy(logs = it.logs + actionLog) }
-            
-            // Apply rewards
-            val rewardedStats = pStats.addExp(enemy.expValue)
-            val updatedRewardStats = rewardedStats.copy(credits = rewardedStats.credits + enemy.creditValue)
-            _playerStats.value = updatedRewardStats
+    fun executeSelectedSkillOnTarget(targetX: Int, targetY: Int, overrideSkill: CombatSkill? = null) {
+        val cs = _combatState.value
+        if (!cs.inCombat || cs.turn != CombatTurn.PLAYER) return
 
-            // Remove enemy from the map tile
-            _worldState.update {
-                val newEnemies = it.enemies.toMutableMap()
-                newEnemies.remove(enemy.position)
-                it.copy(enemies = newEnemies)
-            }
-
-            log("VICTORY // Defeated ${enemy.name}. Reward: +${enemy.expValue} EXP, +${enemy.creditValue} Credits.")
-            if (updatedRewardStats.level > pStats.level) {
-                log("LEVEL_UP // Core system operating at Level ${updatedRewardStats.level} now!")
-            }
-
-            // Close combat after a brief display
-            _combatState.update { CombatState(inCombat = false) }
-            advanceWeatherTurn()
+        val skill = overrideSkill ?: cs.selectedSkill
+        val apCost = skill.apCost
+        if (cs.playerAp < apCost) {
+            log("AP_ERR // Insufficient AP (${cs.playerAp}/$apCost needed) for ${skill.displayName}.")
             return
         }
 
-        // Enemy is still alive. Update combat state for player action
-        val updatedEnemy = enemy.copy(hp = enemyHp, shield = enemyShield, defense = enemyDefense)
+        val world = _worldState.value
+        val px = world.playerX
+        val py = world.playerY
+        val dist = maxOf(Math.abs(targetX - px), Math.abs(targetY - py))
+
+        if (skill.range > 0 && dist > skill.range) {
+            log("RANGE_ERR // Target ($targetX, $targetY) out of range for ${skill.displayName} (Max ${skill.range} tiles).")
+            return
+        }
+
+        val actionLog = mutableListOf<String>()
+        val pStats = _playerStats.value
+        var newPlayerAp = cs.playerAp - apCost
+        val mutableEnemies = world.enemies.toMutableMap()
+        val mutableSurfaces = world.surfaces.toMutableMap()
+        val targetPos = Pair(targetX, targetY)
+        val enemyAtTarget = mutableEnemies[targetPos] ?: cs.activeEnemy
+
+        actionLog.add("EXECUTE // ${skill.displayName} discharged on ($targetX, $targetY). [-${apCost} AP]")
+
+        // Weather Accuracy Modifier Check
+        val weatherCondition = _weatherState.value.condition
+        if (weatherCondition.accuracyModifier < 1.0f && skill.range > 1 && Random.nextFloat() > weatherCondition.accuracyModifier) {
+            actionLog.add("ATMOSPHERIC_MISFIRE // ${weatherCondition.displayName} visibility interference caused ${skill.displayName} to miss target!")
+            _combatState.update {
+                it.copy(
+                    playerAp = newPlayerAp,
+                    logs = it.logs + actionLog
+                )
+            }
+            return
+        }
+
+        when (skill) {
+            CombatSkill.MELEE_STRIKE -> {
+                if (enemyAtTarget != null) {
+                    val baseDmg = (pStats.attack * pStats.weaponModMultiplier).toInt()
+                    val variation = Random.nextInt(6) - 2
+                    val dmg = maxOf(6, baseDmg + variation - enemyAtTarget.defense / 2)
+                    actionLog.add("MELEE // Razor strike hit ${enemyAtTarget.name} for $dmg physical damage.")
+                    applyDamageToEnemy(enemyAtTarget, dmg, mutableEnemies, actionLog)
+                } else {
+                    actionLog.add("MISS // Melee strike swung into open grid tile.")
+                }
+            }
+            CombatSkill.RANGED_SHOT -> {
+                if (enemyAtTarget != null) {
+                    val baseDmg = pStats.attack + 8
+                    val variation = Random.nextInt(8) - 3
+                    val dmg = maxOf(8, baseDmg + variation)
+                    actionLog.add("SNIPE // High-frequency laser shot struck ${enemyAtTarget.name} for $dmg damage.")
+                    applyDamageToEnemy(enemyAtTarget, dmg, mutableEnemies, actionLog)
+                } else {
+                    actionLog.add("BEAM // Laser beam scorched open grid at ($targetX, $targetY).")
+                }
+            }
+            CombatSkill.FIREBALL -> {
+                actionLog.add("FIREBALL // Plasma explosion at ($targetX, $targetY)!")
+                // Spawns 3x3 FIRE surface & checks elemental reactions!
+                for (dx in -1..1) {
+                    for (dy in -1..1) {
+                        val sx = targetX + dx
+                        val sy = targetY + dy
+                        if (sx in 0 until world.width && sy in 0 until world.height && !world.walls[sy][sx]) {
+                            val coord = Pair(sx, sy)
+                            val existingSurf = mutableSurfaces[coord]?.type ?: SurfaceType.NONE
+
+                            if (existingSurf == SurfaceType.POISON || existingSurf == SurfaceType.OIL) {
+                                actionLog.add("EXPLOSION // Fire ignited ${existingSurf.name} at ($sx, $sy)! Massive detonation!")
+                                mutableEnemies[coord]?.let { e ->
+                                    applyDamageToEnemy(e, 25, mutableEnemies, actionLog)
+                                }
+                                if (sx == px && sy == py) {
+                                    applyDamageToPlayer(20, actionLog)
+                                }
+                            }
+                            mutableSurfaces[coord] = TileSurface(SurfaceType.FIRE, 3)
+                        }
+                    }
+                }
+                enemyAtTarget?.let { applyDamageToEnemy(it, 22, mutableEnemies, actionLog) }
+            }
+            CombatSkill.POISON_DART -> {
+                actionLog.add("TOXIC // Acid canister burst at ($targetX, $targetY).")
+                mutableSurfaces[targetPos] = TileSurface(SurfaceType.POISON, 4)
+                enemyAtTarget?.let { applyDamageToEnemy(it, 16, mutableEnemies, actionLog) }
+            }
+            CombatSkill.SHOCK_PULSE -> {
+                actionLog.add("SHOCK // High voltage discharge at ($targetX, $targetY).")
+                val isWaterTile = world.isWater(targetX, targetY) || mutableSurfaces[targetPos]?.type == SurfaceType.WATER
+                if (isWaterTile) {
+                    actionLog.add("CONDUCT // Shock electrified water on tile ($targetX, $targetY)!")
+                    mutableSurfaces[targetPos] = TileSurface(SurfaceType.ELECTRIFIED_WATER, 3)
+                }
+                enemyAtTarget?.let { applyDamageToEnemy(it, 18, mutableEnemies, actionLog) }
+            }
+            CombatSkill.TELEPORT -> {
+                if (!world.walls[targetY][targetX] && !mutableEnemies.containsKey(targetPos)) {
+                    _worldState.update { it.copy(playerX = targetX, playerY = targetY) }
+                    actionLog.add("TELEPORT // Blink re-positioned chassis to ($targetX, $targetY).")
+                } else {
+                    actionLog.add("TELEPORT_ERR // Target cell occupied or obstructed.")
+                }
+            }
+            CombatSkill.SHIELD_REPAIR -> {
+                _playerStats.update { it.copy(shield = minOf(it.maxShield, it.shield + 30)) }
+                actionLog.add("REPAIR // Nanite pulse restored +30 Shield!")
+            }
+        }
+
+        // Save surfaces & enemies back to world
+        _worldState.update {
+            it.copy(
+                enemies = mutableEnemies,
+                surfaces = mutableSurfaces
+            )
+        }
+
+        // Update combat state
         _combatState.update {
             it.copy(
-                activeEnemy = updatedEnemy,
-                turn = CombatTurn.ENEMY,
+                playerAp = newPlayerAp,
                 logs = it.logs + actionLog
             )
         }
 
-        // Trigger Enemy turn automatically (turn-based flow)
-        executeEnemyCombatTurn(updatedEnemy)
-    }
-
-    private fun executeEnemyCombatTurn(enemy: Enemy) {
-        val currentCombat = _combatState.value
-        if (!currentCombat.inCombat) return
-
-        val pStats = _playerStats.value
-        val enemyLog = mutableListOf<String>()
-
-        enemyLog.add("WARNING // Enemy taking offensive posture...")
-
-        // Enemy action
-        val variation = Random.nextInt(6) - 2 // -2 to +3
-        val enemyBaseAtk = enemy.attack
-        val finalAtk = maxOf(3, enemyBaseAtk + variation - pStats.defense / 2)
-
-        _playerStats.update {
-            var currentShield = it.shield
-            var currentHp = it.hp
-            
-            if (currentShield > 0) {
-                if (currentShield >= finalAtk) {
-                    currentShield -= finalAtk
-                    enemyLog.add("HOSTILE // ${enemy.name} fires weapon. Your shield absorbed $finalAtk damage.")
-                } else {
-                    val remaining = finalAtk - currentShield
-                    currentShield = 0
-                    currentHp = maxOf(0, currentHp - remaining)
-                    enemyLog.add("HOSTILE // Shield barrier breached! Suffered $finalAtk damage ($remaining taken to HP).")
-                }
-            } else {
-                currentHp = maxOf(0, currentHp - finalAtk)
-                enemyLog.add("CRITICAL // Kinetic hit directly on chassis! Suffered $finalAtk physical damage.")
-            }
-            it.copy(shield = currentShield, hp = currentHp)
+        if (mutableEnemies.isEmpty() || checkAllCombatEnemiesDead(cs.turnQueue, mutableEnemies)) {
+            log("TACTICAL_VICTORY // All local hostiles neutralized on grid!")
+            _combatState.update { CombatState(inCombat = false) }
+            return
         }
 
-        // Update turn back to player
+        if (newPlayerAp <= 0) {
+            endPlayerTurn()
+        }
+    }
+
+    fun movePlayerTacticalInCombat(dx: Int, dy: Int) {
+        val cs = _combatState.value
+        if (!cs.inCombat || cs.turn != CombatTurn.PLAYER) return
+
+        val world = _worldState.value
+        val nx = world.playerX + dx
+        val ny = world.playerY + dy
+        val targetPos = Pair(nx, ny)
+
+        if (nx !in 0 until world.width || ny !in 0 until world.height || world.walls[ny][nx]) {
+            return
+        }
+        if (world.enemies.containsKey(targetPos)) {
+            log("TACTICAL // Cell occupied by hostile. Select an attack skill!")
+            return
+        }
+
+        val surfaceOnTile = world.surfaces[targetPos]?.type ?: SurfaceType.NONE
+        val apCost = if (surfaceOnTile == SurfaceType.OIL) 2 else 1
+
+        if (cs.playerAp < apCost) {
+            log("AP_ERR // Need $apCost AP to move onto this cell (AP: ${cs.playerAp}).")
+            return
+        }
+
+        val actionLog = mutableListOf<String>()
+        _worldState.update { it.copy(playerX = nx, playerY = ny, playerDirection = Pair(dx, dy)) }
+        val newAp = cs.playerAp - apCost
+        actionLog.add("STEP // Moved to ($nx, $ny). [-$apCost AP]")
+
+        when (surfaceOnTile) {
+            SurfaceType.FIRE -> {
+                actionLog.add("BURN // Stepped on Fire surface! Suffered 8 fire damage.")
+                applyDamageToPlayer(8, actionLog)
+            }
+            SurfaceType.POISON -> {
+                actionLog.add("ACID // Stepped on Toxic surface! Suffered 6 acid damage.")
+                applyDamageToPlayer(6, actionLog)
+            }
+            SurfaceType.ELECTRIFIED_WATER -> {
+                actionLog.add("SHOCK // Stepped on Electrified Water! Suffered 10 shock damage.")
+                applyDamageToPlayer(10, actionLog)
+            }
+            else -> {}
+        }
+
         _combatState.update {
             it.copy(
-                turn = CombatTurn.PLAYER,
-                logs = it.logs + enemyLog + "COMMAND // Action required. Choose attack matrix."
+                playerAp = newAp,
+                logs = it.logs + actionLog
             )
         }
 
-        // Check player death
-        checkPlayerDeath()
+        if (newAp <= 0) {
+            endPlayerTurn()
+        }
+    }
+
+    fun endPlayerTurn() {
+        val cs = _combatState.value
+        if (!cs.inCombat) return
+
+        log("TURN_END // Player turn completed. Passing initiative...")
+        _combatState.update {
+            it.copy(
+                turn = CombatTurn.ENEMY,
+                logs = it.logs + "--- ENEMY TURN ---"
+            )
+        }
+        executeEnemyTurnQueue()
+    }
+
+    private fun executeEnemyTurnQueue() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val cs = _combatState.value
+            val world = _worldState.value
+            var mutableEnemies = world.enemies.toMutableMap()
+            var mutableSurfaces = world.surfaces.toMutableMap()
+            val currentPx = world.playerX
+            val currentPy = world.playerY
+
+            val enemyLogs = mutableListOf<String>()
+
+            for (enemyId in cs.turnQueue) {
+                if (enemyId == "PLAYER") continue
+
+                val enemy = mutableEnemies.values.find { it.id == enemyId } ?: continue
+                var eAp = 6
+                var ex = enemy.position.first
+                var ey = enemy.position.second
+
+                enemyLogs.add("HOSTILE // ${enemy.name} (${enemy.archetype}) taking turn... [AP: 6]")
+
+                while (eAp > 0 && _playerStats.value.hp > 0) {
+                    val dist = maxOf(Math.abs(ex - currentPx), Math.abs(ey - currentPy))
+
+                    when (enemy.archetype) {
+                        EnemyArchetype.PYRO -> {
+                            if (dist <= 4 && eAp >= 3) {
+                                enemyLogs.add("FIREBALL // ${enemy.name} launched Fireball at player!")
+                                for (dx in -1..1) {
+                                    for (dy in -1..1) {
+                                        val sx = currentPx + dx
+                                        val sy = currentPy + dy
+                                        if (sx in 0 until world.width && sy in 0 until world.height) {
+                                            mutableSurfaces[Pair(sx, sy)] = TileSurface(SurfaceType.FIRE, 3)
+                                        }
+                                    }
+                                }
+                                applyDamageToPlayer(18, enemyLogs)
+                                eAp -= 3
+                            } else if (dist > 1) {
+                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
+                                mutableEnemies.remove(Pair(ex, ey))
+                                ex = nx
+                                ey = ny
+                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
+                                enemyLogs.add("MOVE // ${enemy.name} moved to ($ex, $ey).")
+                                eAp -= 1
+                            } else {
+                                eAp = 0
+                            }
+                        }
+                        EnemyArchetype.TOXIC -> {
+                            if (dist <= 4 && eAp >= 2) {
+                                enemyLogs.add("TOXIC // ${enemy.name} fired Toxic Dart at player!")
+                                mutableSurfaces[Pair(currentPx, currentPy)] = TileSurface(SurfaceType.POISON, 3)
+                                applyDamageToPlayer(14, enemyLogs)
+                                eAp -= 2
+                            } else if (dist > 1) {
+                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
+                                mutableEnemies.remove(Pair(ex, ey))
+                                ex = nx
+                                ey = ny
+                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
+                                eAp -= 1
+                            } else {
+                                eAp = 0
+                            }
+                        }
+                        EnemyArchetype.RANGED -> {
+                            if (dist <= 5 && eAp >= 2) {
+                                enemyLogs.add("SNIPE // ${enemy.name} shot laser at player!")
+                                applyDamageToPlayer(16, enemyLogs)
+                                eAp -= 2
+                            } else {
+                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
+                                mutableEnemies.remove(Pair(ex, ey))
+                                ex = nx
+                                ey = ny
+                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
+                                eAp -= 1
+                            }
+                        }
+                        EnemyArchetype.MELEE -> {
+                            if (dist == 1 && eAp >= 2) {
+                                enemyLogs.add("MELEE // ${enemy.name} struck player with power blade!")
+                                applyDamageToPlayer(20, enemyLogs)
+                                eAp -= 2
+                            } else if (dist > 1) {
+                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
+                                mutableEnemies.remove(Pair(ex, ey))
+                                ex = nx
+                                ey = ny
+                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
+                                enemyLogs.add("MOVE // ${enemy.name} closed in to ($ex, $ey).")
+                                eAp -= 1
+                            } else {
+                                eAp = 0
+                            }
+                        }
+                    }
+                }
+            }
+
+            // End of Round Surface Duration Tick & Player AP Recovery
+            val updatedSurfaces = mutableMapOf<Pair<Int, Int>, TileSurface>()
+            mutableSurfaces.forEach { (pos, surf) ->
+                if (surf.duration > 1) {
+                    updatedSurfaces[pos] = surf.copy(duration = surf.duration - 1)
+                }
+            }
+
+            _worldState.update {
+                it.copy(
+                    enemies = mutableEnemies,
+                    surfaces = updatedSurfaces
+                )
+            }
+
+            val nextRound = cs.roundNumber + 1
+            _combatState.update {
+                it.copy(
+                    turn = CombatTurn.PLAYER,
+                    playerAp = 6,
+                    roundNumber = nextRound,
+                    logs = it.logs + enemyLogs + "--- ROUND $nextRound: YOUR TURN (6 AP) ---"
+                )
+            }
+
+            checkPlayerDeath()
+        }
+    }
+
+    private fun getStepTowards(
+        ex: Int, ey: Int, tx: Int, ty: Int,
+        world: WorldState, enemies: Map<Pair<Int, Int>, Enemy>
+    ): Pair<Int, Int> {
+        val dx = (tx - ex).coerceIn(-1, 1)
+        val dy = (ty - ey).coerceIn(-1, 1)
+
+        val tryX = ex + dx
+        val tryY = ey + dy
+
+        if (tryX in 0 until world.width && tryY in 0 until world.height &&
+            !world.walls[tryY][tryX] && !enemies.containsKey(Pair(tryX, tryY))) {
+            return Pair(tryX, tryY)
+        }
+
+        if (dx != 0 && ex + dx in 0 until world.width && !world.walls[ey][ex + dx] && !enemies.containsKey(Pair(ex + dx, ey))) {
+            return Pair(ex + dx, ey)
+        }
+
+        if (dy != 0 && ey + dy in 0 until world.height && !world.walls[ey + dy][ex] && !enemies.containsKey(Pair(ex, ey + dy))) {
+            return Pair(ex, ey + dy)
+        }
+
+        return Pair(ex, ey)
+    }
+
+    private fun applyDamageToEnemy(
+        enemy: Enemy,
+        dmg: Int,
+        mutableEnemies: MutableMap<Pair<Int, Int>, Enemy>,
+        actionLog: MutableList<String>
+    ) {
+        var shd = enemy.shield
+        var hp = enemy.hp
+        if (shd > 0) {
+            if (shd >= dmg) {
+                shd -= dmg
+            } else {
+                val rem = dmg - shd
+                shd = 0
+                hp = maxOf(0, hp - rem)
+            }
+        } else {
+            hp = maxOf(0, hp - dmg)
+        }
+
+        if (hp <= 0) {
+            actionLog.add("NEUTRALIZED // ${enemy.name} destroyed! [+${enemy.expValue} EXP, +${enemy.creditValue} Credits]")
+            mutableEnemies.remove(enemy.position)
+            _playerStats.update { current ->
+                val (newStats, addedPoints) = current.addExp(enemy.expValue)
+                if (addedPoints > 0) {
+                    actionLog.add("LEVEL_UP // Reached Level ${newStats.level}! +$addedPoints Attribute Points granted.")
+                }
+                newStats.copy(credits = newStats.credits + enemy.creditValue)
+            }
+        } else {
+            mutableEnemies[enemy.position] = enemy.copy(hp = hp, shield = shd)
+        }
+    }
+
+    private fun applyDamageToPlayer(dmg: Int, logs: MutableList<String>) {
+        _playerStats.update {
+            var shd = it.shield
+            var hp = it.hp
+            if (shd > 0) {
+                if (shd >= dmg) {
+                    shd -= dmg
+                    logs.add("SHIELD_ABSORB // Shield took $dmg damage.")
+                } else {
+                    val rem = dmg - shd
+                    shd = 0
+                    hp = maxOf(0, hp - rem)
+                    logs.add("SHIELD_BREACH // Shield broke! Suffered $rem HP damage.")
+                }
+            } else {
+                hp = maxOf(0, hp - dmg)
+                logs.add("HULL_DAMAGE // Suffered $dmg HP damage directly.")
+            }
+            it.copy(shield = shd, hp = hp)
+        }
+    }
+
+    private fun checkAllCombatEnemiesDead(turnQueue: List<String>, enemies: Map<Pair<Int, Int>, Enemy>): Boolean {
+        return turnQueue.none { id -> id != "PLAYER" && enemies.values.any { it.id == id } }
     }
 
     private fun checkPlayerDeath() {
@@ -559,21 +1137,10 @@ class GameViewModel : ViewModel() {
             // Respawn penalty: lose 25% credits
             val creditPenalty = (stats.credits * 0.25f).toInt()
             _playerStats.update {
-                PlayerStats(
+                it.copy(
                     hp = it.maxHp,
                     shield = it.maxShield,
-                    maxHp = it.maxHp,
-                    maxShield = it.maxShield,
-                    credits = maxOf(0, it.credits - creditPenalty),
-                    level = it.level,
-                    attack = it.attack,
-                    defense = it.defense,
-                    hackingSkill = it.hackingSkill,
-                    medkits = it.medkits,
-                    shieldCells = it.shieldCells,
-                    keycards = it.keycards,
-                    equippedWeapon = it.equippedWeapon,
-                    weaponModMultiplier = it.weaponModMultiplier
+                    credits = maxOf(0, it.credits - creditPenalty)
                 )
             }
             
@@ -582,6 +1149,7 @@ class GameViewModel : ViewModel() {
             _combatState.update { CombatState(inCombat = false) }
             _hackingState.update { HackingMinigameState(active = false) }
             _shopActive.update { false }
+            _augmentationActive.update { false }
             loadFloor(1)
         }
     }
@@ -747,10 +1315,8 @@ class GameViewModel : ViewModel() {
         // If in combat, utilizing a medkit can trigger enemy immediate reaction
         val currentCombat = _combatState.value
         if (currentCombat.inCombat && currentCombat.turn == CombatTurn.PLAYER) {
-            // Enemy gets a free counter-strike since player spent action healing
-            val enemy = currentCombat.activeEnemy ?: return
             _combatState.update { it.copy(logs = it.logs + "SYSTEM // Consumed item. Turn elapsed.") }
-            executeEnemyCombatTurn(enemy)
+            endPlayerTurn()
         }
     }
 
@@ -774,12 +1340,11 @@ class GameViewModel : ViewModel() {
         }
         log("SYS_RESTORE // Recharged shield core. Siphoned $shieldAmt Shield units.")
 
-        // If in combat, consuming a cell causes enemy turn
+        // If in combat, consuming a cell causes turn end
         val currentCombat = _combatState.value
         if (currentCombat.inCombat && currentCombat.turn == CombatTurn.PLAYER) {
-            val enemy = currentCombat.activeEnemy ?: return
             _combatState.update { it.copy(logs = it.logs + "SYSTEM // Recharged barrier. Turn elapsed.") }
-            executeEnemyCombatTurn(enemy)
+            endPlayerTurn()
         }
     }
 
@@ -828,6 +1393,36 @@ class GameViewModel : ViewModel() {
             else -> itemName
         }
         log("PURCHASED // Acquired $displayItem for $cost Credits.")
+    }
+
+    // --- Progression & Attribute Augmentation Engine ---
+    fun toggleAugmentationScreen(active: Boolean) {
+        if (_combatState.value.inCombat || _hackingState.value.active) {
+            log("AUG_DENIED // Cyberware augmentation matrix locked during active combat/hacking.")
+            return
+        }
+        _augmentationActive.value = active
+        if (active) {
+            log("AUG_CONSOLE // Accessed Neural Augmentation Core.")
+        }
+    }
+
+    fun upgradeAttribute(attributeName: String) {
+        val currentStats = _playerStats.value
+        if (currentStats.attributePoints <= 0) {
+            log("AUG_ERR // Insufficient attribute points. Defeat enemies to earn XP and level up!")
+            return
+        }
+
+        _playerStats.update { it.upgradeAttribute(attributeName) }
+        val updated = _playerStats.value
+        val attrDisplay = when (attributeName.uppercase()) {
+            "NEURAL", "NEURAL_PROCESSING" -> "Neural Processing [LVL ${updated.neuralProcessing}] (+5 HACK)"
+            "PHYSICAL", "PHYSICAL_RESILIENCE" -> "Physical Resilience [LVL ${updated.physicalResilience}] (+15 HP, +10 SHD, +2 DEF)"
+            "TACTICAL", "TACTICAL_REFLEXES" -> "Tactical Reflexes [LVL ${updated.tacticalReflexes}] (+3 ATK)"
+            else -> attributeName
+        }
+        log("AUGMENTATION_INSTALLED // Installed $attrDisplay. Unspent Points: ${updated.attributePoints}")
     }
 
     // Transitioning Floors Manually / Lift Activation

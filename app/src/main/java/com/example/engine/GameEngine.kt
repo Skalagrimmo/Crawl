@@ -8,7 +8,7 @@ object GameEngine {
     private val bspGenerator = EnhancedBSPGenerator()
 
     // Procedurally generates a floor map based on the floor number and zone using Enhanced BSP
-    fun generateFloor(floorNumber: Int): FloorData {
+    fun generateFloor(floorNumber: Int, weatherCondition: WeatherCondition = WeatherCondition.CLEAR): FloorData {
         val zone = when {
             floorNumber == 1 -> ZoneType.CITY
             floorNumber <= 6 -> ZoneType.BUILDING
@@ -24,7 +24,8 @@ object GameEngine {
             maxDepth = 5,
             minRoomSize = 6,
             maxRoomSize = 12,
-            targetRoomCount = 12
+            targetRoomCount = 12,
+            weatherCondition = weatherCondition
         )
 
         val result = if (zone == ZoneType.CITY) {
@@ -51,7 +52,8 @@ object GameEngine {
             enemies = result.enemies,
             loot = result.loot,
             doors = result.doors,
-            explored = explored
+            explored = explored,
+            surfaces = result.surfaces
         )
     }
 
@@ -175,6 +177,17 @@ object GameEngine {
                             LootType.HEALING_STATION -> "🩹"
                         }
                         sb.append("$char ")
+                    }
+                    worldState.surfaces.containsKey(coord) -> {
+                        val surfChar = when (worldState.surfaces[coord]?.type) {
+                            SurfaceType.FIRE -> "🔥"
+                            SurfaceType.POISON -> "☣"
+                            SurfaceType.ELECTRIFIED_WATER -> "⚡"
+                            SurfaceType.OIL -> "🛢"
+                            SurfaceType.WATER -> "≈ "
+                            else -> "· "
+                        }
+                        sb.append(surfChar)
                     }
                     worldState.doors.containsKey(coord) -> {
                         val door = worldState.doors[coord]!!
