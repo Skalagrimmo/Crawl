@@ -193,7 +193,7 @@ class EnhancedBSPGenerator {
                         val hazardPos = validTiles.random()
                         val surfaceType = when (weather) {
                             WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN -> SurfaceType.POISON
-                            WeatherCondition.FOG, WeatherCondition.NEON_HAZE -> SurfaceType.OIL
+                            WeatherCondition.FOG, WeatherCondition.ASH_SMOG -> SurfaceType.OIL
                             WeatherCondition.STORM, WeatherCondition.GLITCH_RAIN -> SurfaceType.ELECTRIFIED_WATER
                             else -> SurfaceType.WATER
                         }
@@ -409,7 +409,7 @@ class EnhancedBSPGenerator {
                     if (roadTiles[ry][rx] && Random.nextFloat() < weather.mapHazardDensity * 0.12f) {
                         val surfaceType = when (weather) {
                             WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN -> SurfaceType.POISON
-                            WeatherCondition.FOG, WeatherCondition.NEON_HAZE -> SurfaceType.OIL
+                            WeatherCondition.FOG, WeatherCondition.ASH_SMOG -> SurfaceType.OIL
                             WeatherCondition.STORM, WeatherCondition.GLITCH_RAIN -> SurfaceType.ELECTRIFIED_WATER
                             else -> SurfaceType.WATER
                         }

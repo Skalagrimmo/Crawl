@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.engine.GameEngine
 import com.example.engine.LightingManager
 import com.example.engine.SaveManager
+import com.example.engine.SoundManager
+import com.example.engine.SoundType
+import com.example.engine.TurnManager
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,17 +41,24 @@ data class HackingMinigameState(
     val targetLootPos: Pair<Int, Int>? = null,
     val matrix: List<List<String>> = emptyList(),
     val sequence: List<String> = emptyList(),
+    val bonusSequence: List<String> = emptyList(),
     val buffer: List<String> = emptyList(),
+    val maxBuffer: Int = 4,
     val isRowSelection: Boolean = true, // alternates between row and column
     val activeIndex: Int = 0, // row or column index currently allowed to click
     val solved: Boolean = false,
+    val bonusSolved: Boolean = false,
     val failed: Boolean = false,
-    val selectedCells: Set<Pair<Int, Int>> = emptySet()
+    val selectedCells: Set<Pair<Int, Int>> = emptySet(),
+    val terminalTitle: String = "BREACH_PROTOCOL // CYBERDECK BYPASS",
+    val logConsole: List<String> = emptyList()
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val saveManager = SaveManager(application)
+    val soundManager = SoundManager(application)
+    private val turnManager = TurnManager()
 
     private val _gameScreenState = MutableStateFlow(GameScreenState.MAIN_MENU)
     val gameScreenState: StateFlow<GameScreenState> = _gameScreenState.asStateFlow()
@@ -376,6 +386,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // If in combat, hacking, shop, or augmentation screen, freeze movement
         if (_combatState.value.inCombat || _hackingState.value.active || _shopActive.value || _augmentationActive.value) return
 
+        soundManager.playSound(SoundType.TERMINAL_CLICK)
+
         val state = _worldState.value
         val targetX = state.playerX + dx
         val targetY = state.playerY + dy
@@ -572,6 +584,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Loot & Object Collection ---
     private fun collectLoot(lootType: LootType, coord: Pair<Int, Int>) {
+        soundManager.playSound(SoundType.ITEM_LOOT)
+
         _worldState.update {
             val mutableLoot = it.loot.toMutableMap()
             mutableLoot.remove(coord)
@@ -631,40 +645,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Divinity: Original Sin-Style Turn-Based Tactical Grid Combat System Engine ---
     fun startCombat(initialEnemy: Enemy) {
-        val world = _worldState.value
-        val px = world.playerX
-        val py = world.playerY
-
-        // Find all active enemies within tactical combat radius (8 tiles)
-        val nearbyEnemies = world.enemies.values.filter { e ->
-            val dist = maxOf(Math.abs(e.position.first - px), Math.abs(e.position.second - py))
-            dist <= 8
-        }
-
-        val queue = mutableListOf<String>()
-        queue.add("PLAYER")
-        nearbyEnemies.forEach { queue.add(it.id) }
-
-        _combatState.value = CombatState(
-            inCombat = true,
-            turn = CombatTurn.PLAYER,
-            activeEnemy = initialEnemy,
-            activeEnemyId = initialEnemy.id,
-            turnQueue = queue,
-            activeEntityIndex = 0,
-            playerAp = 6,
-            playerMaxAp = 6,
-            selectedSkill = CombatSkill.MELEE_STRIKE,
-            selectedTargetPos = initialEnemy.position,
-            roundNumber = 1,
-            logs = listOf(
-                "COMBAT_ENGAGED // Tactical Grid Combat Engaged!",
-                "TACTICS // Action Points (AP) active: 6 AP per round.",
-                "SURFACES // Fire, Poison, Electric Water & Oil surfaces react on grid!",
-                "TARGET // ${initialEnemy.name} (${initialEnemy.archetype}) HP: ${initialEnemy.hp}/${initialEnemy.maxHp}"
-            )
-        )
-        log("TACTICAL_COMBAT // Intercepted ${nearbyEnemies.size} hostiles on local grid.")
+        val newState = turnManager.startCombat(_worldState.value, initialEnemy)
+        _combatState.value = newState
+        log("TACTICAL_COMBAT // Intercepted ${newState.turnQueue.size - 1} hostiles on local grid.")
     }
 
     fun selectCombatSkill(skill: CombatSkill) {
@@ -913,132 +896,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun executeEnemyTurnQueue() {
         viewModelScope.launch(Dispatchers.Default) {
-            val cs = _combatState.value
-            val world = _worldState.value
-            var mutableEnemies = world.enemies.toMutableMap()
-            var mutableSurfaces = world.surfaces.toMutableMap()
-            val currentPx = world.playerX
-            val currentPy = world.playerY
-
-            val enemyLogs = mutableListOf<String>()
-
-            for (enemyId in cs.turnQueue) {
-                if (enemyId == "PLAYER") continue
-
-                val enemy = mutableEnemies.values.find { it.id == enemyId } ?: continue
-                var eAp = 6
-                var ex = enemy.position.first
-                var ey = enemy.position.second
-
-                enemyLogs.add("HOSTILE // ${enemy.name} (${enemy.archetype}) taking turn... [AP: 6]")
-
-                while (eAp > 0 && _playerStats.value.hp > 0) {
-                    val dist = maxOf(Math.abs(ex - currentPx), Math.abs(ey - currentPy))
-
-                    when (enemy.archetype) {
-                        EnemyArchetype.PYRO -> {
-                            if (dist <= 4 && eAp >= 3) {
-                                enemyLogs.add("FIREBALL // ${enemy.name} launched Fireball at player!")
-                                for (dx in -1..1) {
-                                    for (dy in -1..1) {
-                                        val sx = currentPx + dx
-                                        val sy = currentPy + dy
-                                        if (sx in 0 until world.width && sy in 0 until world.height) {
-                                            mutableSurfaces[Pair(sx, sy)] = TileSurface(SurfaceType.FIRE, 3)
-                                        }
-                                    }
-                                }
-                                applyDamageToPlayer(18, enemyLogs)
-                                eAp -= 3
-                            } else if (dist > 1) {
-                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
-                                mutableEnemies.remove(Pair(ex, ey))
-                                ex = nx
-                                ey = ny
-                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
-                                enemyLogs.add("MOVE // ${enemy.name} moved to ($ex, $ey).")
-                                eAp -= 1
-                            } else {
-                                eAp = 0
-                            }
-                        }
-                        EnemyArchetype.TOXIC -> {
-                            if (dist <= 4 && eAp >= 2) {
-                                enemyLogs.add("TOXIC // ${enemy.name} fired Toxic Dart at player!")
-                                mutableSurfaces[Pair(currentPx, currentPy)] = TileSurface(SurfaceType.POISON, 3)
-                                applyDamageToPlayer(14, enemyLogs)
-                                eAp -= 2
-                            } else if (dist > 1) {
-                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
-                                mutableEnemies.remove(Pair(ex, ey))
-                                ex = nx
-                                ey = ny
-                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
-                                eAp -= 1
-                            } else {
-                                eAp = 0
-                            }
-                        }
-                        EnemyArchetype.RANGED -> {
-                            if (dist <= 5 && eAp >= 2) {
-                                enemyLogs.add("SNIPE // ${enemy.name} shot laser at player!")
-                                applyDamageToPlayer(16, enemyLogs)
-                                eAp -= 2
-                            } else {
-                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
-                                mutableEnemies.remove(Pair(ex, ey))
-                                ex = nx
-                                ey = ny
-                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
-                                eAp -= 1
-                            }
-                        }
-                        EnemyArchetype.MELEE -> {
-                            if (dist == 1 && eAp >= 2) {
-                                enemyLogs.add("MELEE // ${enemy.name} struck player with power blade!")
-                                applyDamageToPlayer(20, enemyLogs)
-                                eAp -= 2
-                            } else if (dist > 1) {
-                                val (nx, ny) = getStepTowards(ex, ey, currentPx, currentPy, world, mutableEnemies)
-                                mutableEnemies.remove(Pair(ex, ey))
-                                ex = nx
-                                ey = ny
-                                mutableEnemies[Pair(ex, ey)] = enemy.copy(position = Pair(ex, ey))
-                                enemyLogs.add("MOVE // ${enemy.name} closed in to ($ex, $ey).")
-                                eAp -= 1
-                            } else {
-                                eAp = 0
-                            }
-                        }
-                    }
-                }
-            }
-
-            // End of Round Surface Duration Tick & Player AP Recovery
-            val updatedSurfaces = mutableMapOf<Pair<Int, Int>, TileSurface>()
-            mutableSurfaces.forEach { (pos, surf) ->
-                if (surf.duration > 1) {
-                    updatedSurfaces[pos] = surf.copy(duration = surf.duration - 1)
-                }
-            }
-
-            _worldState.update {
-                it.copy(
-                    enemies = mutableEnemies,
-                    surfaces = updatedSurfaces
-                )
-            }
-
-            val nextRound = cs.roundNumber + 1
-            _combatState.update {
-                it.copy(
-                    turn = CombatTurn.PLAYER,
-                    playerAp = 6,
-                    roundNumber = nextRound,
-                    logs = it.logs + enemyLogs + "--- ROUND $nextRound: YOUR TURN (6 AP) ---"
-                )
-            }
-
+            val result = turnManager.processEnemyTurns(
+                combatState = _combatState.value,
+                worldState = _worldState.value,
+                playerStats = _playerStats.value,
+                applyDamageToPlayer = { dmg, logs -> applyDamageToPlayer(dmg, logs) }
+            )
+            _worldState.value = result.updatedWorldState
+            _combatState.value = result.updatedCombatState
             checkPlayerDeath()
         }
     }
@@ -1047,26 +912,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         ex: Int, ey: Int, tx: Int, ty: Int,
         world: WorldState, enemies: Map<Pair<Int, Int>, Enemy>
     ): Pair<Int, Int> {
-        val dx = (tx - ex).coerceIn(-1, 1)
-        val dy = (ty - ey).coerceIn(-1, 1)
-
-        val tryX = ex + dx
-        val tryY = ey + dy
-
-        if (tryX in 0 until world.width && tryY in 0 until world.height &&
-            !world.walls[tryY][tryX] && !enemies.containsKey(Pair(tryX, tryY))) {
-            return Pair(tryX, tryY)
-        }
-
-        if (dx != 0 && ex + dx in 0 until world.width && !world.walls[ey][ex + dx] && !enemies.containsKey(Pair(ex + dx, ey))) {
-            return Pair(ex + dx, ey)
-        }
-
-        if (dy != 0 && ey + dy in 0 until world.height && !world.walls[ey + dy][ex] && !enemies.containsKey(Pair(ex, ey + dy))) {
-            return Pair(ex, ey + dy)
-        }
-
-        return Pair(ex, ey)
+        return turnManager.getStepTowards(ex, ey, tx, ty, world, enemies)
     }
 
     private fun applyDamageToEnemy(
@@ -1075,6 +921,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         mutableEnemies: MutableMap<Pair<Int, Int>, Enemy>,
         actionLog: MutableList<String>
     ) {
+        soundManager.playSound(SoundType.COMBAT_HIT)
         var shd = enemy.shield
         var hp = enemy.hp
         if (shd > 0) {
@@ -1105,6 +952,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyDamageToPlayer(dmg: Int, logs: MutableList<String>) {
+        val currentShield = _playerStats.value.shield
+        soundManager.playSound(if (currentShield > 0) SoundType.SHIELD_BLOCK else SoundType.COMBAT_HIT)
         _playerStats.update {
             var shd = it.shield
             var hp = it.hp
@@ -1127,7 +976,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkAllCombatEnemiesDead(turnQueue: List<String>, enemies: Map<Pair<Int, Int>, Enemy>): Boolean {
-        return turnQueue.none { id -> id != "PLAYER" && enemies.values.any { it.id == id } }
+        return turnManager.areAllEnemiesDefeated(turnQueue, enemies)
     }
 
     private fun checkPlayerDeath() {
@@ -1155,14 +1004,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Interactive Hacking Breach Protocol Minigame ---
-    private fun startHackingMinigame(doorPos: Pair<Int, Int>?, lootPos: Pair<Int, Int>?) {
-        // Generate a 4x4 matrix of codes
-        val codePool = listOf("1C", "55", "E9", "7A", "BD")
-        val matrix = List(4) { List(4) { codePool.random() } }
+    fun startHackingMinigame(doorPos: Pair<Int, Int>?, lootPos: Pair<Int, Int>?) {
+        val stats = _playerStats.value
+        // Max buffer scales with hacking skill (Base 4, 5 if skill >= 25, 6 if skill >= 40)
+        val maxBuffer = 4 + (if (stats.hackingSkill >= 25) 1 else 0) + (if (stats.hackingSkill >= 40) 1 else 0)
+
+        // Code pool
+        val codePool = listOf("1C", "55", "E9", "7A", "BD", "1F")
         
-        // Target sequence of 2-3 items
+        // Generate a 4x4 matrix
+        val matrix = List(4) { List(4) { codePool.random() } }
+
+        // Pick a guaranteed valid path in the matrix starting from Row 0 to ensure solvability
+        val r0Col = Random.nextInt(4)
+        val c0Row = Random.nextInt(4)
+        val r1Col = Random.nextInt(4)
+
+        val code1 = matrix[0][r0Col]
+        val code2 = matrix[c0Row][r0Col]
+        val code3 = matrix[c0Row][r1Col]
+
         val sequenceSize = 2 + Random.nextInt(2) // 2 or 3
-        val sequence = List(sequenceSize) { codePool.random() }
+        val sequence = if (sequenceSize == 2) listOf(code1, code2) else listOf(code1, code2, code3)
+        
+        // Bonus Daemon sequence for extra datamine payout
+        val bonusSequence = listOf(codePool.random(), codePool.random())
+
+        val title = when {
+            doorPos != null -> "PORTAL_GATEWAY // SECURITY OVERRIDE"
+            lootPos != null -> "DATA_BANK // ENCRYPTED CORE REPOSITORY"
+            else -> "BREACH_PROTOCOL // CYBERDECK BYPASS"
+        }
 
         _hackingState.update {
             HackingMinigameState(
@@ -1171,12 +1043,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 targetLootPos = lootPos,
                 matrix = matrix,
                 sequence = sequence,
+                bonusSequence = bonusSequence,
                 buffer = emptyList(),
-                isRowSelection = true, // start with choosing any cell in Row 0
-                activeIndex = 0, // row 0 is active
+                maxBuffer = maxBuffer,
+                isRowSelection = true, // Start with Row 0
+                activeIndex = 0,
                 solved = false,
+                bonusSolved = false,
                 failed = false,
-                selectedCells = emptySet()
+                selectedCells = emptySet(),
+                terminalTitle = title,
+                logConsole = listOf("SYS_INIT // ICE defense matrix active.", "SELECT ROW 1 NODE TO INJECT CODE...")
             )
         }
     }
@@ -1185,14 +1062,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val hs = _hackingState.value
         if (!hs.active || hs.solved || hs.failed) return
 
-        // Verify if selection is valid based on alternating Row/Col selection rules
+        // Verify selection is valid based on alternating Row/Col rules
         if (hs.isRowSelection) {
-            if (row != hs.activeIndex) return // must click within highlighted row
+            if (row != hs.activeIndex) return
         } else {
-            if (col != hs.activeIndex) return // must click within highlighted col
+            if (col != hs.activeIndex) return
         }
 
-        // Prevent clicking already selected cell
         val cell = Pair(row, col)
         if (hs.selectedCells.contains(cell)) return
 
@@ -1200,58 +1076,104 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val newBuffer = hs.buffer + selectedCode
         val newSelectedCells = hs.selectedCells + cell
 
-        // Check if buffer contains the target sequence in the correct continuous order
-        var isSolved = false
-        // A buffer matches if the target sequence is a contiguous sublist of the buffer
-        if (newBuffer.size >= hs.sequence.size) {
-            for (i in 0..(newBuffer.size - hs.sequence.size)) {
-                val subList = newBuffer.subList(i, i + hs.sequence.size)
-                if (subList == hs.sequence) {
-                    isSolved = true
-                    break
-                }
+        soundManager.playSound(SoundType.TERMINAL_CLICK)
+
+        // Helper to check sublist match
+        fun isSubListMatch(seq: List<String>): Boolean {
+            if (seq.isEmpty() || newBuffer.size < seq.size) return false
+            for (i in 0..(newBuffer.size - seq.size)) {
+                if (newBuffer.subList(i, i + seq.size) == seq) return true
             }
+            return false
         }
 
-        val isFailed = !isSolved && newBuffer.size >= 4 // max 4 buffer size
+        val isPrimarySolved = isSubListMatch(hs.sequence)
+        val isBonusSolved = isSubListMatch(hs.bonusSequence)
+        val isFailed = !isPrimarySolved && newBuffer.size >= hs.maxBuffer
 
-        if (isSolved) {
-            // Success! Unlock door or give loot
+        val nextConstraintText = if (hs.isRowSelection) "COL ${col + 1}" else "ROW ${row + 1}"
+        val newLog = (hs.logConsole.takeLast(2) + "> HEX_INJECT [0x$selectedCode] -> BUF:${newBuffer.size}/${hs.maxBuffer} ($nextConstraintText)").takeLast(4)
+
+        if (isPrimarySolved) {
+            soundManager.playSound(SoundType.HACKING_SUCCESS)
             _hackingState.update {
                 it.copy(
                     buffer = newBuffer,
                     selectedCells = newSelectedCells,
-                    solved = true
+                    solved = true,
+                    bonusSolved = isBonusSolved || hs.bonusSolved,
+                    logConsole = newLog + "> BREACH_SUCCESS // ICE Bypassed!"
                 )
             }
             applyHackingSuccess()
         } else if (isFailed) {
-            // Failed
+            soundManager.playSound(SoundType.HACKING_ERROR)
             _hackingState.update {
                 it.copy(
                     buffer = newBuffer,
                     selectedCells = newSelectedCells,
-                    failed = true
+                    failed = true,
+                    logConsole = newLog + "! SEC_ALARM // Buffer overflow. ICE locked target."
                 )
             }
-            log("SEC_ALARM // Matrix breach failed. Intruders detected. Spend Credits or exit to try again.")
+            log("SEC_ALARM // Matrix breach failed. ICE locked target. Spend 20 Credits to reboot.")
         } else {
-            // Continue puzzle: Alternates the selection constraint
             _hackingState.update {
                 it.copy(
                     buffer = newBuffer,
                     selectedCells = newSelectedCells,
+                    bonusSolved = isBonusSolved || hs.bonusSolved,
                     isRowSelection = !it.isRowSelection,
-                    activeIndex = if (it.isRowSelection) col else row // if row was chosen, next is column of selected cell
+                    activeIndex = if (it.isRowSelection) col else row,
+                    logConsole = newLog
                 )
             }
         }
     }
 
+    fun autoBypassWithKeycard() {
+        val hs = _hackingState.value
+        if (!hs.active || hs.solved) return
+
+        val stats = _playerStats.value
+        if (stats.keycards > 0) {
+            _playerStats.update { it.copy(keycards = it.keycards - 1) }
+            log("KEYCARD_BYPASS // Expended 1 Keycard to force-override security ICE.")
+            _hackingState.update {
+                it.copy(
+                    buffer = hs.sequence,
+                    solved = true,
+                    logConsole = hs.logConsole + "> KEYCARD_OVERRIDE // ICE forced open."
+                )
+            }
+            applyHackingSuccess()
+        } else if (stats.credits >= 30) {
+            _playerStats.update { it.copy(credits = it.credits - 30) }
+            log("HACK_CHIP // Expended 30 Credits for automated decryption chip override.")
+            _hackingState.update {
+                it.copy(
+                    buffer = hs.sequence,
+                    solved = true,
+                    logConsole = hs.logConsole + "> DECRYPT_CHIP // ICE forced open."
+                )
+            }
+            applyHackingSuccess()
+        } else {
+            log("BYPASS_DENIED // Requires 1 Keycard or 30 Credits for auto-bypass.")
+        }
+    }
+
     private fun applyHackingSuccess() {
+        soundManager.playSound(SoundType.HACKING_SUCCESS)
         val hs = _hackingState.value
         val doorPos = hs.targetDoorPos
         val lootPos = hs.targetLootPos
+
+        if (hs.bonusSolved) {
+            val bonusCredits = 60
+            _playerStats.update { it.copy(credits = it.credits + bonusCredits, hackingSkill = it.hackingSkill + 2) }
+            log("DATAMINE_V1 // Secondary Daemon solved! Siphoned +60 Bonus Credits & +2 Hacking Skill!")
+        }
 
         if (doorPos != null) {
             _worldState.update {
@@ -1262,10 +1184,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 it.copy(doors = newDoors)
             }
-            log("BREACH_SUCCESS // Portal safety lock overridden successfully. Path open.")
+            _playerStats.update { it.copy(exp = it.exp + 25, hackingSkill = it.hackingSkill + 2) }
+            log("BREACH_SUCCESS // Security portal override complete. +25 EXP, +2 Hacking Skill.")
+        } else if (lootPos != null) {
+            val lootType = _worldState.value.loot[lootPos]
+            if (lootType != null) {
+                collectLoot(lootType, lootPos)
+            } else {
+                val lootAmt = 80 + Random.nextInt(40)
+                _playerStats.update { it.copy(credits = it.credits + lootAmt, exp = it.exp + 30, hackingSkill = it.hackingSkill + 3) }
+                log("TERMINAL_BYPASS // Core mainframe drained! Siphoned $lootAmt Credits, +30 EXP, +3 Hacking Skill!")
+            }
         }
 
-        // Close minigame automatically after success
         _hackingState.update { HackingMinigameState(active = false) }
         advanceWeatherTurn()
     }
@@ -1288,7 +1219,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelHacking() {
         _hackingState.update { HackingMinigameState(active = false) }
-        log("BREACH_ABORT // Disconnected cyberdeck from portal. Gate remains locked.")
+        log("BREACH_ABORT // Disconnected cyberdeck from portal. Target remains locked.")
     }
 
     // --- Inventory Consumables ---

@@ -30,7 +30,7 @@ data class RoomData(
     val h: Int,
     val type: RoomType,
     val isDangerZone: Boolean = false,
-    val name: String = type.name.lowercase().replace('_', ' ').capitalize()
+    val name: String = type.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 ) {
     val centerX: Int get() = x + w / 2
     val centerY: Int get() = y + h / 2

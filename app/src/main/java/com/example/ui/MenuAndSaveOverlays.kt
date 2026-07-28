@@ -41,19 +41,24 @@ fun MainMenuScreen(
 ) {
     val hasAnySaves = slotMetadataMap.values.any { it != null }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF04040A)),
-        contentAlignment = Alignment.Center
+    CrtTerminalOverlay(
+        modifier = Modifier.fillMaxSize(),
+        enabled = true,
+        flickerEnabled = true
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0A0A)),
+            contentAlignment = Alignment.Center
+        ) {
         // Grid background with animated scanlines
         Canvas(modifier = Modifier.fillMaxSize()) {
             val rows = size.height / 32f
             val cols = size.width / 32f
             for (i in 0..rows.toInt()) {
                 drawLine(
-                    color = Color(0xFF0F1428),
+                    color = Color(0xFF181818),
                     start = Offset(0f, i * 32f),
                     end = Offset(size.width, i * 32f),
                     strokeWidth = 1f
@@ -61,7 +66,7 @@ fun MainMenuScreen(
             }
             for (i in 0..cols.toInt()) {
                 drawLine(
-                    color = Color(0xFF0F1428),
+                    color = Color(0xFF181818),
                     start = Offset(i * 32f, 0f),
                     end = Offset(i * 32f, size.height),
                     strokeWidth = 1f
@@ -69,7 +74,7 @@ fun MainMenuScreen(
             }
             for (y in 0..size.height.toInt() step 6) {
                 drawLine(
-                    color = Color(0x06CEF7FF),
+                    color = Color(0x08FFFFFF),
                     start = Offset(0f, y.toFloat()),
                     end = Offset(size.width, y.toFloat()),
                     strokeWidth = 1.5f
@@ -90,14 +95,15 @@ fun MainMenuScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xEE090E1A))
+                    .background(Color(0xEE141414))
                     .border(2.dp, CyberPrimary, RoundedCornerShape(10.dp))
                     .padding(horizontal = 16.dp, vertical = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "⚡ CYBER DUNGEON 2099 ⚡",
+                        text = "░ CYBER DUNGEON 2099 ░",
+
                         color = CyberPrimary,
                         fontSize = if (isLandscape) 22.sp else 24.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -160,11 +166,12 @@ fun MainMenuScreen(
                     modifier = Modifier
                         .fillMaxWidth(if (isLandscape) 0.85f else 0.95f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xCC0D1B2A))
+                        .background(Color(0xCC181818))
                         .border(1.dp, CyberPrimary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+
                     Text(
                         text = "💾 LOCAL SAVE SLOTS DETECTED:",
                         color = CyberPrimary,
@@ -215,6 +222,7 @@ fun MainMenuScreen(
         }
     }
 }
+}
 
 @Composable
 fun PauseOverlay(
@@ -228,19 +236,20 @@ fun PauseOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xC804040A)),
+                .background(Color(0xC80A0A0A)),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth(if (isLandscape) 0.7f else 0.88f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xEE090E1A))
+                    .background(Color(0xEE141414))
                     .border(2.dp, CyberWarning, RoundedCornerShape(10.dp))
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
                 Text(
                     text = "⏸ OPERATION SUSPENDED",
                     color = CyberWarning,
@@ -323,7 +332,7 @@ fun SaveLoadDialogOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xD804040A))
+                .background(Color(0xD80A0A0A))
                 .padding(if (isLandscape) 8.dp else 16.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -332,11 +341,12 @@ fun SaveLoadDialogOverlay(
                     .fillMaxWidth(if (isLandscape) 0.85f else 0.95f)
                     .verticalScroll(rememberScrollState())
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xEE090E1A))
+                    .background(Color(0xEE141414))
                     .border(2.dp, if (mode == SaveOverlayMode.SAVE_SELECT) CyberTertiary else CyberPrimary, RoundedCornerShape(10.dp))
                     .padding(if (isLandscape) 10.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+
                 // Header
                 val headerTitle = when (mode) {
                     SaveOverlayMode.SAVE_SELECT -> "💾 SELECT SAVE MEMORY SLOT"
@@ -560,6 +570,7 @@ fun MenuBigButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.15f))
             .border(BorderStroke(1.2.dp, color.copy(alpha = 0.8f)), RoundedCornerShape(6.dp))

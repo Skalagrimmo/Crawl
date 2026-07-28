@@ -57,9 +57,9 @@ object GameEngine {
         )
     }
 
-    // Reveals a 3-4 tile radius surrounding area when exploring
+    // Reveals a 12-tile radius (3x expanded FOV) surrounding area when exploring
     fun revealArea(px: Int, py: Int, explored: Array<BooleanArray>, width: Int, height: Int) {
-        val radius = 4
+        val radius = 12
         for (dx in -radius..radius) {
             for (dy in -radius..radius) {
                 val nx = px + dx

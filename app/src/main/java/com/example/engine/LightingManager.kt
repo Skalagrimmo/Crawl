@@ -12,24 +12,24 @@ data class LightSource(
     val position: Pair<Int, Int>,
     val radius: Float,
     val intensity: Float, // 0.0 to 1.0
-    val colorHex: Long,  // ARGB color hex representation
+    val colorHex: Long,  // ARGB monochrome color hex
     val type: LightType,
     val direction: Pair<Int, Int>? = null // Direction for cones (player/enemy)
 )
 
 class LightingManager {
 
-    fun generateLightSources(worldState: WorldState): List<LightSource> {
+    fun generateLightSources(worldState: WorldState, weather: WeatherCondition = WeatherCondition.CLEAR): List<LightSource> {
         val sources = mutableListOf<LightSource>()
 
-        // 1. Streetlights on City Roads (every 6-8 tiles along roads)
+        // 1. Streetlights & Neon Terminals (Monochrome high-contrast light sources)
         for ((pos, _) in worldState.doors) {
             sources.add(
                 LightSource(
                     position = pos,
-                    radius = 4.5f,
+                    radius = 13.5f,
                     intensity = 0.85f,
-                    colorHex = 0xFF00FFCC, // Cyber cyan portal glow
+                    colorHex = 0xFFFFFFFF, // Crisp monochrome white glow
                     type = LightType.NEON
                 )
             )
@@ -42,9 +42,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = center,
-                            radius = 6.0f,
+                            radius = 18.0f,
                             intensity = 0.8f,
-                            colorHex = 0xFFFF00FF, // Magenta neon
+                            colorHex = 0xFFE0E0E0, // Bright monochrome silver
                             type = LightType.NEON
                         )
                     )
@@ -53,9 +53,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = center,
-                            radius = 5.0f,
+                            radius = 15.0f,
                             intensity = 0.9f,
-                            colorHex = 0xFFFF3333, // Red warning light
+                            colorHex = 0xFFCCCCCC, // High-vis slate grey
                             type = LightType.NEON
                         )
                     )
@@ -64,9 +64,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = center,
-                            radius = 5.5f,
+                            radius = 16.5f,
                             intensity = 0.75f,
-                            colorHex = 0xFF00E5FF, // Electric blue
+                            colorHex = 0xFFB0B0B0, // Server silver
                             type = LightType.NEON
                         )
                     )
@@ -75,9 +75,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = center,
-                            radius = 5.0f,
+                            radius = 15.0f,
                             intensity = 0.7f,
-                            colorHex = 0xFFFFFF99, // Warm window amber
+                            colorHex = 0xFFD8D8D8, // Light grey window
                             type = LightType.WINDOW
                         )
                     )
@@ -86,9 +86,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = center,
-                            radius = 4.0f,
+                            radius = 12.0f,
                             intensity = 0.6f,
-                            colorHex = 0xFFFFB703,
+                            colorHex = 0xFF999999,
                             type = LightType.STREET
                         )
                     )
@@ -103,9 +103,9 @@ class LightingManager {
                     sources.add(
                         LightSource(
                             position = Pair(x, y),
-                            radius = 5.0f,
+                            radius = 15.0f,
                             intensity = 0.85f,
-                            colorHex = 0xFFFFD166, // Golden streetlight
+                            colorHex = 0xFFE5E5E5, // Off-white streetlight
                             type = LightType.STREET
                         )
                     )
@@ -113,12 +113,15 @@ class LightingManager {
             }
         }
 
-        // 2. Player Flashlight
+        // 2. Player Flashlight (Radius modified by weather vision modifier)
         val playerPos = Pair(worldState.playerX, worldState.playerY)
+        val baseRadius = 16.5f + (weather.visionModifier * 3.0f)
+        val adjustedRadius = baseRadius.coerceAtLeast(6.0f)
+
         sources.add(
             LightSource(
                 position = playerPos,
-                radius = 5.5f,
+                radius = adjustedRadius,
                 intensity = 0.95f,
                 colorHex = 0xFFFFFFFF,
                 type = LightType.PLAYER,
@@ -131,9 +134,9 @@ class LightingManager {
             sources.add(
                 LightSource(
                     position = enemyPos,
-                    radius = 4.0f,
+                    radius = 12.0f,
                     intensity = 0.85f,
-                    colorHex = 0xFFFF0055, // Red search cone
+                    colorHex = 0xFFAAAAAA, // Slate search cone
                     type = LightType.ENEMY
                 )
             )
@@ -144,15 +147,17 @@ class LightingManager {
 
     fun computeLightMap(
         worldState: WorldState,
-        nightVisionActive: Boolean = false
+        nightVisionActive: Boolean = false,
+        weather: WeatherCondition = WeatherCondition.CLEAR
     ): Array<FloatArray> {
         val w = worldState.width
         val h = worldState.height
         val map = Array(h) { FloatArray(w) { 0.35f } }
         if (w == 0 || h == 0) return map
 
-        val baseAmbient = if (worldState.zone == ZoneType.CITY) 0.25f else 0.35f
-        val sources = generateLightSources(worldState)
+        // Weather vision modifier dims ambient light in heavy fog or storms
+        val baseAmbient = ((if (worldState.zone == ZoneType.CITY) 0.25f else 0.35f) + (weather.visionModifier * 0.05f)).coerceIn(0.12f, 0.5f)
+        val sources = generateLightSources(worldState, weather)
 
         // Compute light intensity for explored tiles
         for (y in 0 until h) {
@@ -207,17 +212,14 @@ class LightingManager {
     ): Float {
         val lightLevel = getPlayerLightExposure(playerPos, lightMap)
         
-        // Base multiplier from lighting:
-        // Dark tile (< 0.35) -> 0.7x detection (30% harder to detect in shadows)
-        // Bright tile (> 0.70) -> 1.3x detection (30% easier to detect in spotlight)
         val lightMult = when {
             lightLevel < 0.35f -> 0.70f
             lightLevel > 0.70f -> 1.30f
             else -> 1.0f
         }
 
-        // Apply weather concealment reduction
         val finalMult = (lightMult - weather.concealmentBonus).coerceIn(0.3f, 1.6f)
         return finalMult
     }
 }
+
