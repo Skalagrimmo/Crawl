@@ -26,7 +26,11 @@ class SoundManager(context: Context) {
     private val soundMap = mutableMapOf<SoundType, Int>()
 
     init {
-        val appContext = context.applicationContext
+        val appContext = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            context.applicationContext.createAttributionContext("default")
+        } else {
+            context.applicationContext
+        }
 
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)

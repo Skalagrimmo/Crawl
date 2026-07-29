@@ -639,6 +639,329 @@ fun GameManualContent() {
 }
 
 @Composable
+fun SettingsOverlay(
+    weatherIntensity: Float,
+    onWeatherIntensityChange: (Float) -> Unit,
+    gbcPalette: GbcPaletteMode,
+    onPaletteChange: (GbcPaletteMode) -> Unit,
+    is3xFovMode: Boolean,
+    onFovToggle: (Boolean) -> Unit,
+    showLcdMatrix: Boolean,
+    onLcdMatrixToggle: (Boolean) -> Unit,
+    showCrtShader: Boolean,
+    onCrtShaderToggle: (Boolean) -> Unit,
+    showCrtFlicker: Boolean,
+    onCrtFlickerToggle: (Boolean) -> Unit,
+    isLandscape: Boolean = false,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.82f))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.7f else 0.95f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF101018))
+                    .border(BorderStroke(1.5.dp, CyberPrimary), RoundedCornerShape(12.dp))
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header Title
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "⚙️ DISPLAY & WEATHER SETTINGS",
+                        color = CyberPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "✕",
+                        color = CyberSecondary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag("close_settings_button")
+                    )
+                }
+
+                HorizontalDivider(color = CyberPrimary.copy(alpha = 0.3f), thickness = 1.dp)
+
+                // 1. Weather Particle Intensity Section
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF181824))
+                        .border(1.dp, Color(0xFF2C2C40), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🌧️ WEATHER PARTICLE INTENSITY",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = if (weatherIntensity <= 0f) "DISABLED (0%)" else "${(weatherIntensity * 100).toInt()}%",
+                            color = if (weatherIntensity <= 0f) Color.Gray else CyberSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+
+                    // Weather intensity slider in Compose UI layer
+                    Slider(
+                        value = weatherIntensity,
+                        onValueChange = onWeatherIntensityChange,
+                        valueRange = 0f..2f,
+                        steps = 19,
+                        colors = SliderDefaults.colors(
+                            thumbColor = CyberPrimary,
+                            activeTrackColor = CyberPrimary,
+                            inactiveTrackColor = Color(0xFF333344)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weather_intensity_slider")
+                    )
+
+                    // Quick Preset Buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val presets = listOf(
+                            "OFF" to 0f,
+                            "50%" to 0.5f,
+                            "100%" to 1.0f,
+                            "150%" to 1.5f,
+                            "MAX (200%)" to 2.0f
+                        )
+                        presets.forEach { (label, valFloat) ->
+                            val isSelected = Math.abs(weatherIntensity - valFloat) < 0.05f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (isSelected) CyberPrimary else Color(0xFF222233))
+                                    .border(1.dp, if (isSelected) CyberPrimary else Color(0xFF444455), RoundedCornerShape(4.dp))
+                                    .clickable { onWeatherIntensityChange(valFloat) }
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) Color.Black else Color.White,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. Palette Selection
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF181824))
+                        .border(1.dp, Color(0xFF2C2C40), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "🎨 COLOR PALETTE MODE",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GbcPaletteMode.values().take(3).forEach { mode ->
+                            val isSelected = gbcPalette == mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) mode.dark else Color(0xFF222233))
+                                    .border(1.dp, if (isSelected) mode.light else Color(0xFF444455), RoundedCornerShape(6.dp))
+                                    .clickable { onPaletteChange(mode) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.displayName,
+                                    color = mode.light,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3. Camera FOV & Post-Processing Effects
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF181824))
+                        .border(1.dp, Color(0xFF2C2C40), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "📺 RENDERER & CAMERA SETTINGS",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+
+                    // 3x FOV
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔍 Expanded 3X FOV Mode",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(
+                            checked = is3xFovMode,
+                            onCheckedChange = onFovToggle,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CyberPrimary,
+                                checkedTrackColor = CyberPrimary.copy(alpha = 0.4f)
+                            )
+                        )
+                    }
+
+                    // LCD Grid
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📱 LCD Matrix Grid Overlay",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(
+                            checked = showLcdMatrix,
+                            onCheckedChange = onLcdMatrixToggle,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CyberPrimary,
+                                checkedTrackColor = CyberPrimary.copy(alpha = 0.4f)
+                            )
+                        )
+                    }
+
+                    // CRT Shader
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "⚡ CRT Scanline Shader",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(
+                            checked = showCrtShader,
+                            onCheckedChange = onCrtShaderToggle,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CyberPrimary,
+                                checkedTrackColor = CyberPrimary.copy(alpha = 0.4f)
+                            )
+                        )
+                    }
+
+                    // CRT Flicker
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📺 CRT Atmospheric Flicker",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Switch(
+                            checked = showCrtFlicker,
+                            onCheckedChange = onCrtFlickerToggle,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CyberPrimary,
+                                checkedTrackColor = CyberPrimary.copy(alpha = 0.4f)
+                            )
+                        )
+                    }
+                }
+
+                // Apply / Close Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(CyberPrimary)
+                        .clickable { onDismiss() }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "APPLY & CLOSE [✓]",
+                        color = Color.Black,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ManualSection(title: String, content: String) {
     Column(
         modifier = Modifier

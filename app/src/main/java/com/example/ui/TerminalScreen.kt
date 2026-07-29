@@ -1,6 +1,7 @@
 package com.example.ui
 
 import com.example.engine.*
+import com.example.ui.gl.CyberGlesMapCanvas
 import com.example.viewmodel.GameScreenState
 import com.example.viewmodel.SaveOverlayMode
 import android.content.res.Configuration
@@ -77,6 +78,8 @@ fun TerminalScreen(viewModel: GameViewModel) {
     var showGbcBezel by remember { mutableStateOf(false) }
     var showCrtShader by remember { mutableStateOf(true) }
     var showCrtFlicker by remember { mutableStateOf(true) }
+    var weatherIntensity by remember { mutableFloatStateOf(1.0f) }
+    var showSettingsOverlay by remember { mutableStateOf(false) }
 
     if (gameScreenState == GameScreenState.MAIN_MENU) {
         MainMenuScreen(
@@ -154,7 +157,9 @@ fun TerminalScreen(viewModel: GameViewModel) {
                     showCrtShader = showCrtShader,
                     onCrtShaderToggle = { showCrtShader = it },
                     showCrtFlicker = showCrtFlicker,
-                    onCrtFlickerToggle = { showCrtFlicker = it }
+                    onCrtFlickerToggle = { showCrtFlicker = it },
+                    weatherIntensity = weatherIntensity,
+                    onOpenSettings = { showSettingsOverlay = true }
                 )
             } else {
                 TerminalPortraitLayout(
@@ -174,11 +179,32 @@ fun TerminalScreen(viewModel: GameViewModel) {
                     showCrtShader = showCrtShader,
                     onCrtShaderToggle = { showCrtShader = it },
                     showCrtFlicker = showCrtFlicker,
-                    onCrtFlickerToggle = { showCrtFlicker = it }
+                    onCrtFlickerToggle = { showCrtFlicker = it },
+                    weatherIntensity = weatherIntensity,
+                    onOpenSettings = { showSettingsOverlay = true }
                 )
             }
 
             // --- Modals & Overlays ---
+            if (showSettingsOverlay) {
+                SettingsOverlay(
+                    weatherIntensity = weatherIntensity,
+                    onWeatherIntensityChange = { weatherIntensity = it },
+                    gbcPalette = gbcPalette,
+                    onPaletteChange = { gbcPalette = it },
+                    is3xFovMode = is3xFovMode,
+                    onFovToggle = { is3xFovMode = it },
+                    showLcdMatrix = showLcdMatrix,
+                    onLcdMatrixToggle = { showLcdMatrix = it },
+                    showCrtShader = showCrtShader,
+                    onCrtShaderToggle = { showCrtShader = it },
+                    showCrtFlicker = showCrtFlicker,
+                    onCrtFlickerToggle = { showCrtFlicker = it },
+                    isLandscape = isLandscape,
+                    onDismiss = { showSettingsOverlay = false }
+                )
+            }
+
             if (combatState.inCombat) {
                 CombatOverlay(combatState, playerStats, viewModel, isLandscape)
             }
@@ -230,7 +256,9 @@ fun TerminalPortraitLayout(
     showCrtShader: Boolean = true,
     onCrtShaderToggle: (Boolean) -> Unit = {},
     showCrtFlicker: Boolean = true,
-    onCrtFlickerToggle: (Boolean) -> Unit = {}
+    onCrtFlickerToggle: (Boolean) -> Unit = {},
+    weatherIntensity: Float = 1.0f,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -240,7 +268,14 @@ fun TerminalPortraitLayout(
             .navigationBarsPadding()
     ) {
         // 1. Top Atmospheric Weather & Status HUD Bar
-        TopStatusBar(playerStats, weatherState, worldState, lightMap, viewModel)
+        TopStatusBar(
+            stats = playerStats,
+            ws = weatherState,
+            world = worldState,
+            lightMap = lightMap,
+            viewModel = viewModel,
+            onOpenSettings = onOpenSettings
+        )
 
         Spacer(modifier = Modifier.height(2.dp))
 
@@ -257,7 +292,9 @@ fun TerminalPortraitLayout(
             showCrtShader = showCrtShader,
             onCrtShaderToggle = onCrtShaderToggle,
             showCrtFlicker = showCrtFlicker,
-            onCrtFlickerToggle = onCrtFlickerToggle
+            onCrtFlickerToggle = onCrtFlickerToggle,
+            weatherIntensity = weatherIntensity,
+            onOpenSettings = onOpenSettings
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -273,7 +310,7 @@ fun TerminalPortraitLayout(
                 .padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
-            Cyber2DMapCanvas(
+            CyberGlesMapCanvas(
                 worldState = worldState,
                 weatherState = weatherState,
                 playerStats = playerStats,
@@ -282,6 +319,8 @@ fun TerminalPortraitLayout(
                 is3xFovMode = is3xFovMode,
                 showLcdMatrix = showLcdMatrix,
                 showGbcBezel = showGbcBezel,
+                weatherIntensity = weatherIntensity,
+                onMove = { dx, dy -> viewModel.movePlayer(dx, dy) },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -483,7 +522,9 @@ fun TerminalLandscapeLayout(
     showCrtShader: Boolean = true,
     onCrtShaderToggle: (Boolean) -> Unit = {},
     showCrtFlicker: Boolean = true,
-    onCrtFlickerToggle: (Boolean) -> Unit = {}
+    onCrtFlickerToggle: (Boolean) -> Unit = {},
+    weatherIntensity: Float = 1.0f,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -493,7 +534,14 @@ fun TerminalLandscapeLayout(
             .navigationBarsPadding()
     ) {
         // Compact Status Header for Landscape
-        TopStatusBar(playerStats, weatherState, worldState, lightMap, viewModel)
+        TopStatusBar(
+            stats = playerStats,
+            ws = weatherState,
+            world = worldState,
+            lightMap = lightMap,
+            viewModel = viewModel,
+            onOpenSettings = onOpenSettings
+        )
 
         Spacer(modifier = Modifier.height(2.dp))
 
@@ -510,7 +558,9 @@ fun TerminalLandscapeLayout(
             showCrtShader = showCrtShader,
             onCrtShaderToggle = onCrtShaderToggle,
             showCrtFlicker = showCrtFlicker,
-            onCrtFlickerToggle = onCrtFlickerToggle
+            onCrtFlickerToggle = onCrtFlickerToggle,
+            weatherIntensity = weatherIntensity,
+            onOpenSettings = onOpenSettings
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -533,7 +583,7 @@ fun TerminalLandscapeLayout(
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Cyber2DMapCanvas(
+                CyberGlesMapCanvas(
                     worldState = worldState,
                     weatherState = weatherState,
                     playerStats = playerStats,
@@ -542,6 +592,8 @@ fun TerminalLandscapeLayout(
                     is3xFovMode = is3xFovMode,
                     showLcdMatrix = showLcdMatrix,
                     showGbcBezel = showGbcBezel,
+                    weatherIntensity = weatherIntensity,
+                    onMove = { dx, dy -> viewModel.movePlayer(dx, dy) },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -769,7 +821,8 @@ fun TopStatusBar(
     ws: WeatherState,
     world: WorldState,
     lightMap: Array<FloatArray>,
-    viewModel: GameViewModel
+    viewModel: GameViewModel,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val zoneName = when (world.zone) {
         ZoneType.BUILDING -> "F${world.currentFloor} BLDG"
@@ -891,7 +944,7 @@ fun TopStatusBar(
             // Pause Button
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 24.dp)
+                    .defaultMinSize(minWidth = 44.dp, minHeight = 24.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(CyberWarning.copy(alpha = 0.25f))
                     .border(BorderStroke(0.8.dp, CyberWarning), RoundedCornerShape(4.dp))
@@ -907,6 +960,29 @@ fun TopStatusBar(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
+            }
+
+            // Settings Button
+            if (onOpenSettings != null) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(CyberPrimary.copy(alpha = 0.25f))
+                        .border(BorderStroke(0.8.dp, CyberPrimary), RoundedCornerShape(4.dp))
+                        .clickable { onOpenSettings() }
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("top_status_settings_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "⚙️",
+                        fontSize = 9.sp,
+                        color = CyberPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
         }
     }
@@ -1978,7 +2054,9 @@ fun GbcControlStrip(
     showCrtShader: Boolean = true,
     onCrtShaderToggle: (Boolean) -> Unit = {},
     showCrtFlicker: Boolean = true,
-    onCrtFlickerToggle: (Boolean) -> Unit = {}
+    onCrtFlickerToggle: (Boolean) -> Unit = {},
+    weatherIntensity: Float = 1.0f,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     LazyRow(
         modifier = Modifier
@@ -1989,6 +2067,27 @@ fun GbcControlStrip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (onOpenSettings != null) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(gbcPalette.light)
+                        .border(BorderStroke(1.dp, gbcPalette.dark), RoundedCornerShape(4.dp))
+                        .clickable { onOpenSettings() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("gbc_strip_settings_button")
+                ) {
+                    Text(
+                        text = "⚙️ SETTINGS (${(weatherIntensity * 100).toInt()}%)",
+                        color = gbcPalette.bg,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
         item {
             val nextIdx = (gbcPalette.ordinal + 1) % GbcPaletteMode.values().size
             Box(
