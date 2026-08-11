@@ -3,6 +3,7 @@ package com.example.ui
 import com.example.engine.*
 import com.example.ui.gl.CyberGlesMapCanvas
 import com.example.viewmodel.GameScreenState
+import com.example.viewmodel.HackingMode
 import com.example.viewmodel.SaveOverlayMode
 import android.content.res.Configuration
 import android.graphics.Paint
@@ -19,6 +20,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -72,7 +76,7 @@ fun TerminalScreen(viewModel: GameViewModel) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    var gbcPalette by remember { mutableStateOf<GbcPaletteMode>(GbcPaletteMode.POCKET) }
+    var gbcPalette by remember { mutableStateOf<GbcPaletteMode>(GbcPaletteMode.MSX1_VDP) }
     var is3xFovMode by remember { mutableStateOf(true) }
     var showLcdMatrix by remember { mutableStateOf(true) }
     var showGbcBezel by remember { mutableStateOf(false) }
@@ -80,6 +84,8 @@ fun TerminalScreen(viewModel: GameViewModel) {
     var showCrtFlicker by remember { mutableStateOf(true) }
     var weatherIntensity by remember { mutableFloatStateOf(1.0f) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
+    var showBestiaryOverlay by remember { mutableStateOf(false) }
+    var showQuestLogOverlay by remember { mutableStateOf(false) }
 
     if (gameScreenState == GameScreenState.MAIN_MENU) {
         MainMenuScreen(
@@ -159,7 +165,9 @@ fun TerminalScreen(viewModel: GameViewModel) {
                     showCrtFlicker = showCrtFlicker,
                     onCrtFlickerToggle = { showCrtFlicker = it },
                     weatherIntensity = weatherIntensity,
-                    onOpenSettings = { showSettingsOverlay = true }
+                    onOpenSettings = { showSettingsOverlay = true },
+                    onOpenBestiary = { showBestiaryOverlay = true },
+                    onOpenQuestLog = { showQuestLogOverlay = true }
                 )
             } else {
                 TerminalPortraitLayout(
@@ -181,7 +189,9 @@ fun TerminalScreen(viewModel: GameViewModel) {
                     showCrtFlicker = showCrtFlicker,
                     onCrtFlickerToggle = { showCrtFlicker = it },
                     weatherIntensity = weatherIntensity,
-                    onOpenSettings = { showSettingsOverlay = true }
+                    onOpenSettings = { showSettingsOverlay = true },
+                    onOpenBestiary = { showBestiaryOverlay = true },
+                    onOpenQuestLog = { showQuestLogOverlay = true }
                 )
             }
 
@@ -200,8 +210,20 @@ fun TerminalScreen(viewModel: GameViewModel) {
                     onCrtShaderToggle = { showCrtShader = it },
                     showCrtFlicker = showCrtFlicker,
                     onCrtFlickerToggle = { showCrtFlicker = it },
+                    soundManager = viewModel.soundManager,
                     isLandscape = isLandscape,
                     onDismiss = { showSettingsOverlay = false }
+                )
+            }
+
+            if (showBestiaryOverlay) {
+                BestiaryDialogOverlay(onDismiss = { showBestiaryOverlay = false })
+            }
+
+            if (showQuestLogOverlay) {
+                QuestLogDialogOverlay(
+                    viewModel = viewModel,
+                    onDismiss = { showQuestLogOverlay = false }
                 )
             }
 
@@ -222,7 +244,12 @@ fun TerminalScreen(viewModel: GameViewModel) {
             }
 
             if (gameScreenState == GameScreenState.PAUSED) {
-                PauseOverlay(viewModel, isLandscape)
+                PauseOverlay(
+                    viewModel = viewModel,
+                    isLandscape = isLandscape,
+                    onOpenBestiary = { showBestiaryOverlay = true },
+                    onOpenQuestLog = { showQuestLogOverlay = true }
+                )
             }
 
             if (saveOverlayMode != SaveOverlayMode.NONE) {
@@ -258,7 +285,9 @@ fun TerminalPortraitLayout(
     showCrtFlicker: Boolean = true,
     onCrtFlickerToggle: (Boolean) -> Unit = {},
     weatherIntensity: Float = 1.0f,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenBestiary: (() -> Unit)? = null,
+    onOpenQuestLog: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -274,7 +303,9 @@ fun TerminalPortraitLayout(
             world = worldState,
             lightMap = lightMap,
             viewModel = viewModel,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenBestiary = onOpenBestiary,
+            onOpenQuestLog = onOpenQuestLog
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -298,6 +329,12 @@ fun TerminalPortraitLayout(
         )
 
         Spacer(modifier = Modifier.height(2.dp))
+
+        // Active Mission HUD Banner
+        if (onOpenQuestLog != null) {
+            ActiveQuestHudWidget(viewModel = viewModel, onOpenQuestLog = onOpenQuestLog)
+            Spacer(modifier = Modifier.height(2.dp))
+        }
 
         // 2. Main Game Viewport: 2.5D Isometric Tactical Map Engine with GBC Rendering & 3x FOV
         Box(
@@ -524,7 +561,9 @@ fun TerminalLandscapeLayout(
     showCrtFlicker: Boolean = true,
     onCrtFlickerToggle: (Boolean) -> Unit = {},
     weatherIntensity: Float = 1.0f,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenBestiary: (() -> Unit)? = null,
+    onOpenQuestLog: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -540,7 +579,9 @@ fun TerminalLandscapeLayout(
             world = worldState,
             lightMap = lightMap,
             viewModel = viewModel,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenBestiary = onOpenBestiary,
+            onOpenQuestLog = onOpenQuestLog
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -822,7 +863,9 @@ fun TopStatusBar(
     world: WorldState,
     lightMap: Array<FloatArray>,
     viewModel: GameViewModel,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenBestiary: (() -> Unit)? = null,
+    onOpenQuestLog: (() -> Unit)? = null
 ) {
     val zoneName = when (world.zone) {
         ZoneType.BUILDING -> "F${world.currentFloor} BLDG"
@@ -838,6 +881,7 @@ fun TopStatusBar(
         WeatherCondition.GLITCH_RAIN -> "⚡"
         WeatherCondition.FOG -> "🌫"
         WeatherCondition.ASH_SMOG -> "🌫"
+        WeatherCondition.DATA_STORM -> "⚡📡"
     }
 
     Row(
@@ -960,6 +1004,65 @@ fun TopStatusBar(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
+            }
+
+            // Bestiary Button
+            if (onOpenBestiary != null) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF00FFCC).copy(alpha = 0.25f))
+                        .border(BorderStroke(0.8.dp, Color(0xFF00FFCC)), RoundedCornerShape(4.dp))
+                        .clickable { onOpenBestiary() }
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("top_status_bestiary_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "👾",
+                        fontSize = 9.sp,
+                        color = Color(0xFF00FFCC),
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            // Quest Log Button
+            if (onOpenQuestLog != null) {
+                val questState by viewModel.questState.collectAsState()
+                val unclaimedCount = questState.unclaimedCount
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (unclaimedCount > 0) Color(0xFFFFCC00).copy(alpha = 0.35f) else Color(0xFF80FFAA).copy(alpha = 0.25f))
+                        .border(BorderStroke(0.8.dp, if (unclaimedCount > 0) Color(0xFFFFCC00) else Color(0xFF80FFAA)), RoundedCornerShape(4.dp))
+                        .clickable { onOpenQuestLog() }
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("top_status_quest_log_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "📜",
+                            fontSize = 9.sp,
+                            color = Color(0xFF80FFAA),
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        if (unclaimedCount > 0) {
+                            Text(
+                                text = " ! ",
+                                fontSize = 9.sp,
+                                color = Color(0xFFFFCC00),
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
             }
 
             // Settings Button
@@ -1142,7 +1245,8 @@ fun CombatOverlay(cs: CombatState, stats: PlayerStats, viewModel: GameViewModel,
                         Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "TARGET: ${enemy.name} [${enemy.archetype}]",
@@ -1151,12 +1255,28 @@ fun CombatOverlay(cs: CombatState, stats: PlayerStats, viewModel: GameViewModel,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
-                                Text(
-                                    text = "HP: ${enemy.hp}/${enemy.maxHp}",
-                                    color = CyberTertiary,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = Color(enemy.stance.colorHex).copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, Color(enemy.stance.colorHex)),
+                                        shape = RoundedCornerShape(3.dp)
+                                    ) {
+                                        Text(
+                                            text = enemy.stance.displayName,
+                                            color = Color(enemy.stance.colorHex),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "HP: ${enemy.hp}/${enemy.maxHp}",
+                                        color = CyberTertiary,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                             ProgressBar("HOSTILE HP", enemy.hp, enemy.maxHp, CyberTertiary)
                             ProgressBar("HOSTILE SHIELD", enemy.shield, enemy.maxShield, CyberPrimary)
@@ -1344,7 +1464,7 @@ fun CombatOverlay(cs: CombatState, stats: PlayerStats, viewModel: GameViewModel,
     }
 }
 
-// --- Breach Protocol Interactive Hacking Puzzle Overlay (Landscape-aware) ---
+// --- Breach Protocol & Pattern-Matching Interactive Hacking Overlay (Landscape-aware) ---
 @Composable
 fun HackingOverlay(hs: HackingMinigameState, stats: PlayerStats, viewModel: GameViewModel, isLandscape: Boolean = false) {
     Dialog(
@@ -1391,103 +1511,219 @@ fun HackingOverlay(hs: HackingMinigameState, stats: PlayerStats, viewModel: Game
 
                 HorizontalDivider(color = CyberPrimary.copy(alpha = 0.5f), thickness = 1.dp)
 
-                // Buffer Slots Header
+                // Mode Selector Bar
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF070B14))
-                        .border(0.8.dp, CyberPrimary.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "CYBERDECK BUFFER (${hs.buffer.size}/${hs.maxBuffer}):",
-                        color = CyberPrimary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                    FilterChip(
+                        selected = hs.mode == HackingMode.PATTERN_MATCH,
+                        onClick = { viewModel.switchHackingMode(HackingMode.PATTERN_MATCH) },
+                        label = { Text("PATTERN CIPHER", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CyberSecondary,
+                            selectedLabelColor = Color.Black
+                        ),
+                        modifier = Modifier.testTag("hacking_mode_pattern")
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (i in 0 until hs.maxBuffer) {
-                            val code = hs.buffer.getOrNull(i)
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 28.dp, height = 22.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (code != null) Color(0xFF0D2818) else Color(0xFF0B101D))
-                                    .border(
-                                        1.dp,
-                                        if (code != null) CyberSecondary else Color(0xFF1E283E),
-                                        RoundedCornerShape(3.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = code ?: "--",
-                                    color = if (code != null) CyberSecondary else Color.White.copy(alpha = 0.3f),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
+                    FilterChip(
+                        selected = hs.mode == HackingMode.BREACH_PROTOCOL,
+                        onClick = { viewModel.switchHackingMode(HackingMode.BREACH_PROTOCOL) },
+                        label = { Text("BREACH MATRIX", fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CyberPrimary,
+                            selectedLabelColor = Color.Black
+                        ),
+                        modifier = Modifier.testTag("hacking_mode_breach")
+                    )
                 }
 
-                // Target Sequences / Daemons Panel
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CyberGridBg)
-                        .border(0.8.dp, CyberPrimary.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Primary Sequence
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                if (hs.mode == HackingMode.PATTERN_MATCH) {
+                    // Pattern-Matching Challenge UI Component
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CyberGridBg)
+                            .border(1.dp, CyberSecondary.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "PRIMARY ICE:",
-                                color = CyberPrimary,
-                                fontSize = 8.5.sp,
+                                text = "PATTERN SEQUENCE BUFFER (${hs.patternUserSequence.size}/${hs.patternTargetSequence.size})",
+                                color = CyberSecondary,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                hs.sequence.forEach { code ->
-                                    Box(
-                                        modifier = Modifier
-                                            .border(1.dp, CyberSecondary, RoundedCornerShape(2.dp))
-                                            .background(Color(0xFF0C1D0F))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = code,
-                                            color = CyberSecondary,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp
-                                        )
-                                    }
+                            Text(
+                                text = "ATTEMPTS: ${hs.patternAttemptsLeft}/${hs.patternMaxAttempts}",
+                                color = if (hs.patternAttemptsLeft <= 1) CyberWarning else CyberPrimary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        // Pattern Slots
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (i in 0 until hs.patternTargetSequence.size) {
+                                val cmd = hs.patternUserSequence.getOrNull(i)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (cmd != null) CyberSecondary.copy(alpha = 0.2f) else Color(0xFF090E1A))
+                                        .border(
+                                            1.dp,
+                                            if (cmd != null) CyberSecondary else CyberDarkMuted,
+                                            RoundedCornerShape(4.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cmd ?: "___",
+                                        color = if (cmd != null) CyberSecondary else Color.White.copy(alpha = 0.3f),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
+
+                        // Command Pool Grid
                         Text(
-                            text = if (hs.solved) "✓ BYPASSED" else "PENDING",
-                            color = if (hs.solved) CyberSecondary else CyberWarning,
-                            fontSize = 8.5.sp,
+                            text = "COMMAND BUFFER INJECTION POOL:",
+                            color = CyberPrimary,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
+
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 130.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(hs.patternCommandPool) { cmd ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0xFF0E1626))
+                                        .border(1.dp, CyberSecondary.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                                        .clickable { viewModel.clickPatternCommand(cmd) }
+                                        .testTag("hacking_pattern_cmd_${cmd.lowercase()}")
+                                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cmd,
+                                        color = CyberText,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.removePatternCommand() },
+                                colors = ButtonDefaults.buttonColors(containerColor = CyberDarkMuted),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("hacking_pattern_undo")
+                            ) {
+                                Text("UNDO", color = CyberSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                            }
+                            Button(
+                                onClick = { viewModel.resetPatternSequence() },
+                                colors = ButtonDefaults.buttonColors(containerColor = CyberDarkMuted),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("hacking_pattern_clear")
+                            ) {
+                                Text("CLEAR", color = CyberWarning, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                } else {
+                    // Buffer Slots Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF070B14))
+                            .border(0.8.dp, CyberPrimary.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CYBERDECK BUFFER (${hs.buffer.size}/${hs.maxBuffer}):",
+                            color = CyberPrimary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (i in 0 until hs.maxBuffer) {
+                                val code = hs.buffer.getOrNull(i)
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 28.dp, height = 22.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(if (code != null) Color(0xFF0D2818) else Color(0xFF0B101D))
+                                        .border(
+                                            1.dp,
+                                            if (code != null) CyberSecondary else Color(0xFF1E283E),
+                                            RoundedCornerShape(3.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = code ?: "--",
+                                        color = if (code != null) CyberSecondary else Color.White.copy(alpha = 0.3f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // Bonus Sequence
-                    if (hs.bonusSequence.isNotEmpty()) {
+                    // Target Sequences / Daemons Panel
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CyberGridBg)
+                            .border(0.8.dp, CyberPrimary.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Primary Sequence
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1495,23 +1731,23 @@ fun HackingOverlay(hs: HackingMinigameState, stats: PlayerStats, viewModel: Game
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "DATAMINE V1 (+60 ⛀):",
-                                    color = CyberTertiary,
+                                    text = "PRIMARY ICE:",
+                                    color = CyberPrimary,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    hs.bonusSequence.forEach { code ->
+                                    hs.sequence.forEach { code ->
                                         Box(
                                             modifier = Modifier
-                                                .border(1.dp, CyberTertiary.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
-                                                .background(Color(0xFF261010))
+                                                .border(1.dp, CyberSecondary, RoundedCornerShape(2.dp))
+                                                .background(Color(0xFF0C1D0F))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
                                                 text = code,
-                                                color = CyberTertiary,
+                                                color = CyberSecondary,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp
@@ -1521,107 +1757,151 @@ fun HackingOverlay(hs: HackingMinigameState, stats: PlayerStats, viewModel: Game
                                 }
                             }
                             Text(
-                                text = if (hs.bonusSolved) "✓ SIPHONED" else "OPTIONAL",
-                                color = if (hs.bonusSolved) CyberTertiary else Color.White.copy(alpha = 0.5f),
+                                text = if (hs.solved) "✓ BYPASSED" else "PENDING",
+                                color = if (hs.solved) CyberSecondary else CyberWarning,
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
-                    }
-                }
 
-                // Selection Constraint Banner
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (hs.isRowSelection) CyberSecondary.copy(alpha = 0.15f) else CyberPrimary.copy(alpha = 0.15f))
-                        .border(
-                            1.dp,
-                            if (hs.isRowSelection) CyberSecondary else CyberPrimary,
-                            RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val constraintMsg = if (hs.isRowSelection) {
-                        "► ACTIVE CONSTRAINT: SELECT ANY CELL IN ROW ${hs.activeIndex + 1}"
-                    } else {
-                        "▼ ACTIVE CONSTRAINT: SELECT ANY CELL IN COLUMN ${hs.activeIndex + 1}"
-                    }
-                    Text(
-                        text = constraintMsg,
-                        color = if (hs.isRowSelection) CyberSecondary else CyberPrimary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-
-                // Interactive Matrix Grid
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, CyberPrimary.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                        .background(CyberGridBg)
-                        .padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    for (r in 0 until 4) {
-                        val isRowHighlighted = hs.isRowSelection && r == hs.activeIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (isRowHighlighted) CyberSecondary.copy(alpha = 0.1f) else Color.Transparent)
-                                .padding(vertical = 1.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            for (c in 0 until 4) {
-                                val cellVal = hs.matrix[r][c]
-                                val cellPos = Pair(r, c)
-                                val isSelected = hs.selectedCells.contains(cellPos)
-                                val isColHighlighted = !hs.isRowSelection && c == hs.activeIndex
-                                val isCellSelectable = (if (hs.isRowSelection) r == hs.activeIndex else c == hs.activeIndex) && !isSelected
-
-                                val borderStrokeColor = when {
-                                    isSelected -> Color.Transparent
-                                    isCellSelectable -> CyberSecondary
-                                    isRowHighlighted || isColHighlighted -> CyberSecondary.copy(alpha = 0.4f)
-                                    else -> Color(0xFF1E1E3A)
-                                }
-
-                                val bgColour = when {
-                                    isSelected -> CyberDarkMuted
-                                    isCellSelectable -> Color(0xFF0F2C18)
-                                    isRowHighlighted || isColHighlighted -> Color(0xFF10192A)
-                                    else -> CyberBg
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 36.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(bgColour)
-                                        .border(1.dp, borderStrokeColor, RoundedCornerShape(4.dp))
-                                        .clickable(enabled = isCellSelectable) {
-                                            viewModel.clickHackingCell(r, c)
-                                        }
-                                        .testTag("hacking_cell_${r}_${c}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                        // Bonus Sequence
+                        if (hs.bonusSequence.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = if (isSelected) "✓" else cellVal,
-                                        color = when {
-                                            isSelected -> Color.White.copy(alpha = 0.3f)
-                                            isCellSelectable -> CyberSecondary
-                                            else -> CyberText.copy(alpha = 0.6f)
-                                        },
-                                        fontSize = 11.5.sp,
+                                        text = "DATAMINE V1 (+60 ⛀):",
+                                        color = CyberTertiary,
+                                        fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        hs.bonusSequence.forEach { code ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .border(1.dp, CyberTertiary.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
+                                                    .background(Color(0xFF261010))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = code,
+                                                    color = CyberTertiary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (hs.bonusSolved) "✓ SIPHONED" else "OPTIONAL",
+                                    color = if (hs.bonusSolved) CyberTertiary else Color.White.copy(alpha = 0.5f),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+
+                    // Selection Constraint Banner
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (hs.isRowSelection) CyberSecondary.copy(alpha = 0.15f) else CyberPrimary.copy(alpha = 0.15f))
+                            .border(
+                                1.dp,
+                                if (hs.isRowSelection) CyberSecondary else CyberPrimary,
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val constraintMsg = if (hs.isRowSelection) {
+                            "► ACTIVE CONSTRAINT: SELECT ANY CELL IN ROW ${hs.activeIndex + 1}"
+                        } else {
+                            "▼ ACTIVE CONSTRAINT: SELECT ANY CELL IN COLUMN ${hs.activeIndex + 1}"
+                        }
+                        Text(
+                            text = constraintMsg,
+                            color = if (hs.isRowSelection) CyberSecondary else CyberPrimary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+
+                    // Interactive Matrix Grid
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, CyberPrimary.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                            .background(CyberGridBg)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (r in 0 until 4) {
+                            val isRowHighlighted = hs.isRowSelection && r == hs.activeIndex
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (isRowHighlighted) CyberSecondary.copy(alpha = 0.1f) else Color.Transparent)
+                                    .padding(vertical = 1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (c in 0 until 4) {
+                                    val cellVal = hs.matrix[r][c]
+                                    val cellPos = Pair(r, c)
+                                    val isSelected = hs.selectedCells.contains(cellPos)
+                                    val isColHighlighted = !hs.isRowSelection && c == hs.activeIndex
+                                    val isCellSelectable = (if (hs.isRowSelection) r == hs.activeIndex else c == hs.activeIndex) && !isSelected
+
+                                    val borderStrokeColor = when {
+                                        isSelected -> Color.Transparent
+                                        isCellSelectable -> CyberSecondary
+                                        isRowHighlighted || isColHighlighted -> CyberSecondary.copy(alpha = 0.4f)
+                                        else -> Color(0xFF1E1E3A)
+                                    }
+
+                                    val bgColour = when {
+                                        isSelected -> CyberDarkMuted
+                                        isCellSelectable -> Color(0xFF0F2C18)
+                                        isRowHighlighted || isColHighlighted -> Color(0xFF10192A)
+                                        else -> CyberBg
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(bgColour)
+                                            .border(1.dp, borderStrokeColor, RoundedCornerShape(4.dp))
+                                            .clickable(enabled = isCellSelectable) {
+                                                viewModel.clickHackingCell(r, c)
+                                            }
+                                            .testTag("hacking_cell_${r}_${c}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (isSelected) "✓" else cellVal,
+                                            color = when {
+                                                isSelected -> Color.White.copy(alpha = 0.3f)
+                                                isCellSelectable -> CyberSecondary
+                                                else -> CyberText.copy(alpha = 0.6f)
+                                            },
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1640,7 +1920,7 @@ fun HackingOverlay(hs: HackingMinigameState, stats: PlayerStats, viewModel: Game
                         hs.logConsole.takeLast(2).forEach { logLine ->
                             Text(
                                 text = logLine,
-                                color = if (logLine.contains("BREACH_SUCCESS")) CyberSecondary else if (logLine.contains("SEC_ALARM")) CyberTertiary else CyberText,
+                                color = if (logLine.contains("BREACH_SUCCESS") || logLine.contains("PATTERN_MATCH_SUCCESS")) CyberSecondary else if (logLine.contains("SEC_ALARM") || logLine.contains("PATTERN_DENIED")) CyberTertiary else CyberText,
                                 fontSize = 8.sp,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -2024,7 +2304,7 @@ fun StatSummaryBadge(label: String, value: String, color: Color) {
 }
 
 
-// --- Gameboy Color Graphics Palette & Quality Engine ---
+// --- MSX1 VDP & Cyberpunk Matrix / 13th Floor Color Engine ---
 enum class GbcPaletteMode(
     val displayName: String,
     val bg: Color,
@@ -2032,12 +2312,10 @@ enum class GbcPaletteMode(
     val mid: Color,
     val light: Color
 ) {
-    POCKET("POCKET MONO", Color(0xFF0A0A0A), Color(0xFF333333), Color(0xFF888888), Color(0xFFFFFFFF)),
-    HIGH_CONTRAST("HIGH CONTRAST", Color(0xFF000000), Color(0xFF404040), Color(0xFFA0A0A0), Color(0xFFFFFFFF)),
-    OBSIDIAN("OBSIDIAN BLACK", Color(0xFF050505), Color(0xFF202020), Color(0xFF707070), Color(0xFFE0E0E0)),
-    SLATE("SLATE GREY", Color(0xFF141414), Color(0xFF303030), Color(0xFF8C8C8C), Color(0xFFE8E8E8)),
-    CHARCOAL("CHARCOAL MATRIX", Color(0xFF0D0D0D), Color(0xFF262626), Color(0xFF909090), Color(0xFFF5F5F5)),
-    PAPER("PAPER MONO", Color(0xFF1A1A1A), Color(0xFF484848), Color(0xFFB8B8B8), Color(0xFFFFFFFF))
+    MSX1_VDP("MSX1 VDP 16-COLOR", Color(0xFF000000), Color(0xFF21B03B), Color(0xFF21C842), Color(0xFF42EBFA)),
+    MATRIX_GLITCH("MATRIX GREEN RAIN", Color(0xFF030A05), Color(0xFF003B15), Color(0xFF00FF66), Color(0xFFD0FFDF)),
+    THIRTEENTH_FLOOR("13TH FLOOR VR", Color(0xFF080810), Color(0xFF1B003A), Color(0xFFFFB000), Color(0xFF00E5FF)),
+    NEON_CYBER_VDP("NEON CYBER VDP", Color(0xFF0D001A), Color(0xFF4A0080), Color(0xFFFF007F), Color(0xFF00FFFF))
 }
 
 
@@ -2214,7 +2492,7 @@ fun Cyber2DMapCanvas(
     weatherState: WeatherState,
     playerStats: PlayerStats,
     lightMap: Array<FloatArray>,
-    gbcPalette: GbcPaletteMode = GbcPaletteMode.POCKET,
+    gbcPalette: GbcPaletteMode = GbcPaletteMode.MSX1_VDP,
     is3xFovMode: Boolean = true,
     showLcdMatrix: Boolean = true,
     showGbcBezel: Boolean = false,
@@ -2358,11 +2636,11 @@ fun Cyber2DMapCanvas(
                 }
             }
 
-            // Hero character sprite rendering
+            // Hero character unit rendering
             fun drawHeroUnit(hBx: Float, hBy: Float, hIsoW: Float, hIsoH: Float, alphaFactor: Float) {
                 val heroH = hIsoH * 1.9f
-                val perspDx = (hBx - centerX) * 0.06f
-                val perspDy = (hBy - centerY) * 0.04f
+                val perspDx = (hBx - centerX) * 0.04f
+                val perspDy = (hBy - centerY) * 0.03f
                 val heroCenter = Offset(hBx + perspDx, hBy - heroH + perspDy)
 
                 drawOval(
@@ -2373,7 +2651,7 @@ fun Cyber2DMapCanvas(
 
                 drawCircle(
                     color = gbcPalette.light.copy(alpha = (0.3f + 0.3f * pulseAnim) * alphaFactor),
-                    radius = hIsoW * 0.5f,
+                    radius = hIsoW * 0.45f,
                     center = Offset(hBx, hBy),
                     style = Stroke(width = 2f)
                 )
@@ -2392,22 +2670,32 @@ fun Cyber2DMapCanvas(
                 val dx = worldState.playerDirection.first
                 val dy = worldState.playerDirection.second
                 if (dx != 0 || dy != 0) {
-                    val aimIsoX = (dx - dy) * (hIsoW * 1.2f)
-                    val aimIsoY = (dx + dy) * (hIsoH * 1.2f)
+                    val aimIsoX = (dx - dy) * (hIsoW * 0.6f)
+                    val aimIsoY = (dx + dy) * (hIsoH * 0.6f)
+                    val len = kotlin.math.sqrt(aimIsoX * aimIsoX + aimIsoY * aimIsoY)
+                    if (len > 0.001f) {
+                        val arrowW = hIsoW * 0.15f
+                        val nx = -aimIsoY / len * arrowW
+                        val ny = aimIsoX / len * arrowW
+                        val baseX = heroCenter.x + aimIsoX * 0.5f
+                        val baseY = heroCenter.y + aimIsoY * 0.5f
+                        val tipX = heroCenter.x + aimIsoX
+                        val tipY = heroCenter.y + aimIsoY
 
-                    reusablePath.reset()
-                    reusablePath.moveTo(heroCenter.x, heroCenter.y)
-                    reusablePath.lineTo(heroCenter.x + aimIsoX - aimIsoY * 0.5f, heroCenter.y + aimIsoY + aimIsoX * 0.5f)
-                    reusablePath.lineTo(heroCenter.x + aimIsoX + aimIsoY * 0.5f, heroCenter.y + aimIsoY - aimIsoX * 0.5f)
-                    reusablePath.close()
-                    drawPath(reusablePath, gbcPalette.light.copy(alpha = 0.35f * alphaFactor))
+                        reusablePath.reset()
+                        reusablePath.moveTo(baseX + nx, baseY + ny)
+                        reusablePath.lineTo(tipX, tipY)
+                        reusablePath.lineTo(baseX - nx, baseY - ny)
+                        reusablePath.close()
+                        drawPath(reusablePath, gbcPalette.light.copy(alpha = 0.4f * alphaFactor))
 
-                    drawLine(
-                        color = gbcPalette.light.copy(alpha = alphaFactor),
-                        start = heroCenter,
-                        end = Offset(heroCenter.x + aimIsoX, heroCenter.y + aimIsoY),
-                        strokeWidth = 2.5f
-                    )
+                        drawLine(
+                            color = gbcPalette.light.copy(alpha = alphaFactor),
+                            start = heroCenter,
+                            end = Offset(tipX, tipY),
+                            strokeWidth = 2.5f
+                        )
+                    }
                 }
             }
 
@@ -2466,11 +2754,6 @@ fun Cyber2DMapCanvas(
             val maxSum = (playerSum + maxSumRange).coerceAtMost(gridW + gridH - 2)
 
             for (sum in minSum..maxSum) {
-                if (sum == heroDepthSum) {
-                    val heroForeshortening = (1.0f + ((heroBy - centerY) * 0.0015f)).coerceIn(0.85f, 1.25f)
-                    drawHeroUnit(heroBx, heroBy, baseIsoTileW * heroForeshortening, baseIsoTileH * heroForeshortening, heroAlpha)
-                }
-
                 val minX = maxOf(0, sum - (gridH - 1))
                 val maxX = minOf(gridW - 1, sum)
 
@@ -2606,6 +2889,7 @@ fun Cyber2DMapCanvas(
                                 LootType.CAMERA -> Color(0xFFEF4444)
                                 LootType.DATA_STORE -> Color(0xFF8B5CF6)
                                 LootType.HEALING_STATION -> Color(0xFF10B981)
+                                LootType.TURRET -> Color(0xFFFF3366)
                             }
 
                             val hoverY = sin((rotateAnim * 0.05f).toDouble()).toFloat() * 4f
@@ -2672,6 +2956,11 @@ fun Cyber2DMapCanvas(
                             )
                         }
                     }
+
+                    if (sum == heroDepthSum && !isPlayerBehindWall) {
+                        val heroForeshortening = (1.0f + ((heroBy - centerY) * 0.0015f)).coerceIn(0.85f, 1.25f)
+                        drawHeroUnit(heroBx, heroBy, baseIsoTileW * heroForeshortening, baseIsoTileH * heroForeshortening, 1.0f)
+                    }
                 }
 
             // Hero translucent ghost overlay if behind wall
@@ -2689,9 +2978,9 @@ fun Cyber2DMapCanvas(
 
                 when (weatherState.condition) {
                     WeatherCondition.LIGHT_RAIN -> {
-                        // Acid Rain (Light) - High-contrast monochrome precipitation & ripple particles
+                        // Matrix Green Acid Rain - High-intensity phosphor green digital precipitation
                         val rainCount = 28
-                        val glyphs = arrayOf("│", "┆", "/", "╏", "i", ",", "′")
+                        val glyphs = arrayOf("│", "┆", "/", "╏", "i", "0", "1", "λ", "ξ", "0x")
                         for (i in 0 until rainCount) {
                             val speed = 8f + (i % 5) * 2f
                             val seed = i * 79 + (rotateAnim * speed).toInt()
@@ -2699,23 +2988,23 @@ fun Cyber2DMapCanvas(
                             val ry = ((seed * 13) % cHeight.toInt()).toFloat()
                             val glyph = glyphs[i % glyphs.size]
 
-                            weatherAsciiPaint.color = if (i % 3 == 0) 0xDDFFFFFF.toInt() else if (i % 2 == 0) 0xAACCCCCC.toInt() else 0x88888888.toInt()
+                            weatherAsciiPaint.color = if (i % 3 == 0) 0xFF00FF66.toInt() else if (i % 2 == 0) 0xFF42EBFA.toInt() else 0xFF21C842.toInt()
                             weatherAsciiPaint.textSize = 20f + (i % 4) * 4f
                             nativeCanvas.drawText(glyph, rx, ry, weatherAsciiPaint)
 
                             if (i % 2 == 0) {
-                                weatherAsciiPaint.color = 0x66FFFFFF.toInt()
+                                weatherAsciiPaint.color = 0xAA00FF66.toInt()
                                 weatherAsciiPaint.textSize = 14f
                                 nativeCanvas.drawText("°", rx + 4f, (ry + 20f) % cHeight, weatherAsciiPaint)
                             }
                         }
-                        drawRect(Color(0x10FFFFFF), Offset.Zero, size)
+                        drawRect(Color(0x1000FF66), Offset.Zero, size)
                     }
 
                     WeatherCondition.HEAVY_RAIN -> {
-                        // Corrosive Downpour - Heavy monochrome ASCII rain & splashes
+                        // Matrix Digital Rain Cascade - Heavy green phosphor code drop & 13th floor cyan splashes
                         val rainCount = 42
-                        val glyphs = arrayOf("║", "│", "/", "\\", "╏", "╎")
+                        val glyphs = arrayOf("║", "│", "/", "\\", "╏", "0", "1", "Ψ", "Δ", "Ω")
                         val windDx = -12f
 
                         for (i in 0 until rainCount) {
@@ -2725,14 +3014,14 @@ fun Cyber2DMapCanvas(
                             val ry = ((seed * 17) % cHeight.toInt()).toFloat()
                             val glyph = glyphs[i % glyphs.size]
 
-                            weatherAsciiPaint.color = if (i % 2 == 0) 0xEEFFFFFF.toInt() else 0x99BBBBBB.toInt()
+                            weatherAsciiPaint.color = if (i % 2 == 0) 0xFF00FF66.toInt() else 0xFF00E5FF.toInt()
                             weatherAsciiPaint.textSize = 24f + (i % 3) * 6f
                             nativeCanvas.drawText(glyph, rx, ry, weatherAsciiPaint)
 
                             if (i % 3 == 0) {
                                 val splashX = rx + windDx
                                 val splashY = (ry + 30f) % cHeight
-                                weatherAsciiPaint.color = 0x88FFFFFF.toInt()
+                                weatherAsciiPaint.color = 0xAA00E5FF.toInt()
                                 weatherAsciiPaint.textSize = 16f
                                 nativeCanvas.drawText("¤", splashX, splashY, weatherAsciiPaint)
                             }
@@ -2741,16 +3030,16 @@ fun Cyber2DMapCanvas(
                         for (b in 0..3) {
                             val bandY = ((b * 160 + rotateAnim * 5) % cHeight.toInt()).toFloat()
                             drawRect(
-                                color = Color(0x1AFFFFFF),
+                                color = Color(0x1A00FF66),
                                 topLeft = Offset(0f, bandY),
                                 size = androidx.compose.ui.geometry.Size(cWidth, 8.dp.toPx())
                             )
                         }
-                        drawRect(Color(0x18000000), Offset.Zero, size)
+                        drawRect(Color(0x18030A05), Offset.Zero, size)
                     }
 
                     WeatherCondition.STORM -> {
-                        // Electromagnetic Storm - High-contrast monochrome EMP flashes & particles
+                        // Electromagnetic EMP Storm - 13th Floor Gold Amber & MSX Cyan EMP flashes
                         val stormParticleCount = 38
                         val stormGlyphs = arrayOf("⚡", "Ø", "1", "0", "▲", "§", "*", "x", "+", "¤")
 
@@ -2762,9 +3051,9 @@ fun Cyber2DMapCanvas(
                             val glyph = stormGlyphs[i % stormGlyphs.size]
 
                             weatherAsciiPaint.color = when (i % 3) {
-                                0 -> 0xFFFFFFFF.toInt()
-                                1 -> 0xDDCCCCCC.toInt()
-                                else -> 0xAA888888.toInt()
+                                0 -> 0xFFFFB000.toInt() // 13th Floor Gold Amber
+                                1 -> 0xFF00E5FF.toInt() // Cyber Cyan
+                                else -> 0xFFFF0055.toInt() // Crimson
                             }
                             weatherAsciiPaint.textSize = 22f + (i % 5) * 5f
                             nativeCanvas.drawText(glyph, rx, ry, weatherAsciiPaint)
@@ -2772,17 +3061,17 @@ fun Cyber2DMapCanvas(
 
                         if ((rotateAnim.toInt() + (worldState.playerX + worldState.playerY)) % 3 == 0) {
                             val boltX = ((rotateAnim * 137) % cWidth.toInt()).toFloat()
-                            weatherAsciiPaint.color = 0xFFFFFFFF.toInt()
+                            weatherAsciiPaint.color = 0xFF00E5FF.toInt()
                             weatherAsciiPaint.textSize = 34f
                             nativeCanvas.drawText("⚡", boltX, 60f, weatherAsciiPaint)
                             nativeCanvas.drawText("⚡", boltX - 20f, 120f, weatherAsciiPaint)
-                            drawRect(Color(0x30FFFFFF), Offset.Zero, size)
+                            drawRect(Color(0x3000E5FF), Offset.Zero, size)
                         }
-                        drawRect(Color(0x20000000), Offset.Zero, size)
+                        drawRect(Color(0x20080810), Offset.Zero, size)
                     }
 
                     WeatherCondition.GLITCH_RAIN -> {
-                        // Neural Shader Glitch Cascade - Monochrome CRT corruption strips & digital artifacts
+                        // Neural Shader Glitch Cascade - MSX VDP Magenta / Cyan CRT corruption strips
                         val glitchCount = 32
                         val glitchGlyphs = arrayOf("█", "▓", "▒", "░", "═", "≡", "ERR", "0x", "FF", "░▒")
 
@@ -2792,7 +3081,7 @@ fun Cyber2DMapCanvas(
                             val gy = ((seed * 19) % cHeight.toInt()).toFloat()
                             val glyph = glitchGlyphs[i % glitchGlyphs.size]
 
-                            weatherAsciiPaint.color = if (i % 2 == 0) 0xEEFFFFFF.toInt() else 0xAA999999.toInt()
+                            weatherAsciiPaint.color = if (i % 2 == 0) 0xFFC95BBA.toInt() else 0xFF42EBFA.toInt()
                             weatherAsciiPaint.textSize = 18f + (i % 4) * 6f
                             nativeCanvas.drawText(glyph, gx, gy, weatherAsciiPaint)
                         }
@@ -2803,21 +3092,21 @@ fun Cyber2DMapCanvas(
                             val shiftX = if (s % 2 == 0) 12f else -12f
 
                             drawRect(
-                                color = Color(0x35FFFFFF),
+                                color = Color(0x35FF007F),
                                 topLeft = Offset(shiftX, stripY),
                                 size = androidx.compose.ui.geometry.Size(cWidth, stripH)
                             )
                             drawRect(
-                                color = Color(0x35000000),
+                                color = Color(0x3500E5FF),
                                 topLeft = Offset(-shiftX, stripY + 2f),
                                 size = androidx.compose.ui.geometry.Size(cWidth, stripH)
                             )
                         }
-                        drawRect(Color(0x12FFFFFF), Offset.Zero, size)
+                        drawRect(Color(0x12FF0055), Offset.Zero, size)
                     }
 
                     WeatherCondition.FOG -> {
-                        // Dense Smog / Neon Fog - Layered monochrome fog density & mist clouds
+                        // 13th Floor Neon Fog - Layered Cyan & Amber VR simulation density mist clouds
                         val fogBandCount = 20
                         val fogGlyphs = arrayOf("░░░░", "▒▒▒", "░▒░", "▓▓", "≈≈", "~~")
 
@@ -2828,23 +3117,23 @@ fun Cyber2DMapCanvas(
                             val fy = (i * (cHeight / fogBandCount) + sin((rotateAnim * 0.1f + i).toDouble()).toFloat() * 15f)
                             val glyph = fogGlyphs[i % fogGlyphs.size]
 
-                            weatherAsciiPaint.color = 0x66B0B0B0.toInt()
+                            weatherAsciiPaint.color = if (i % 2 == 0) 0x6600E5FF.toInt() else 0x66FFB000.toInt()
                             weatherAsciiPaint.textSize = 28f + (i % 3) * 8f
                             nativeCanvas.drawText(glyph, fx, fy, weatherAsciiPaint)
 
                             if (i % 2 == 0) {
                                 drawOval(
-                                    color = Color(0x28888888),
+                                    color = Color(0x2800E5FF),
                                     topLeft = Offset(fx - 40f, fy - 15f),
                                     size = androidx.compose.ui.geometry.Size(160f, 45f)
                                 )
                             }
                         }
-                        drawRect(Color(0x22444444), Offset.Zero, size)
+                        drawRect(Color(0x220A1F13), Offset.Zero, size)
                     }
 
                     WeatherCondition.ASH_SMOG -> {
-                        // Ash Tempest - Dense floating ash particulates & stealth concealment haze
+                        // 13th Floor Ash Tempest - Crimson & Amber floating simulation ember particulates
                         val ashCount = 30
                         val ashGlyphs = arrayOf("•", "*", "°", "¤", "+", "▒")
 
@@ -2855,7 +3144,7 @@ fun Cyber2DMapCanvas(
                             val ay = ((seed * 29 - rotateAnim * 2) % cHeight.toInt()).toFloat()
                             val glyph = ashGlyphs[i % ashGlyphs.size]
 
-                            weatherAsciiPaint.color = if (i % 2 == 0) 0xDDCCCCCC.toInt() else 0x99777777.toInt()
+                            weatherAsciiPaint.color = if (i % 2 == 0) 0xFFFFB000.toInt() else 0xFFFF0055.toInt()
                             weatherAsciiPaint.textSize = 20f + (i % 4) * 6f
                             nativeCanvas.drawText(glyph, ax, ay, weatherAsciiPaint)
 
@@ -2863,6 +3152,35 @@ fun Cyber2DMapCanvas(
                         }
 
                         drawRect(Color(0x18333333), Offset.Zero, size)
+                    }
+
+                    WeatherCondition.DATA_STORM -> {
+                        // High-density Cyber Data Storm - Neon Cyan & Purple stream packets
+                        val packetCount = 36
+                        val streamGlyphs = arrayOf("01", "FF", "0x", "SYS", "NET", "⚡", "D3", "A9", ">>", "::")
+
+                        for (i in 0 until packetCount) {
+                            val speed = 12f + (i % 6) * 3f
+                            val seed = i * 101 + (rotateAnim * speed).toInt()
+                            val px = (seed % cWidth.toInt()).toFloat()
+                            val py = ((seed * 17) % cHeight.toInt()).toFloat()
+                            val glyph = streamGlyphs[i % streamGlyphs.size]
+
+                            weatherAsciiPaint.color = if (i % 2 == 0) 0xFF00E5FF.toInt() else 0xFF8B5CF6.toInt()
+                            weatherAsciiPaint.textSize = 20f + (i % 4) * 4f
+                            nativeCanvas.drawText(glyph, px, py, weatherAsciiPaint)
+                        }
+
+                        // Vertical scanning data streams
+                        for (s in 0..3) {
+                            val streamX = ((s * 180 + rotateAnim * 12) % cWidth.toInt()).toFloat()
+                            drawRect(
+                                color = Color(0x2500E5FF),
+                                topLeft = Offset(streamX, 0f),
+                                size = androidx.compose.ui.geometry.Size(12.dp.toPx(), cHeight)
+                            )
+                        }
+                        drawRect(Color(0x1800E5FF), Offset.Zero, size)
                     }
 
                     WeatherCondition.CLEAR -> {
@@ -2987,6 +3305,86 @@ fun Cyber2DMapCanvas(
                         color = gbcPalette.light,
                         radius = 3.0f,
                         center = Offset(px * mTile + mTile / 2f, py * mTile + mTile / 2f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActiveQuestHudWidget(
+    viewModel: GameViewModel,
+    onOpenQuestLog: () -> Unit
+) {
+    val questState by viewModel.questState.collectAsState()
+    val activeMain = questState.activeQuests.firstOrNull { it.isMainStory } ?: questState.activeQuests.firstOrNull()
+
+    if (activeMain != null) {
+        val unclaimedCount = questState.unclaimedCount
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xCC0D1712))
+                .border(
+                    BorderStroke(
+                        0.8.dp,
+                        if (unclaimedCount > 0) Color(0xFFFFCC00) else Color(0xFF00FFCC).copy(alpha = 0.5f)
+                    ),
+                    RoundedCornerShape(4.dp)
+                )
+                .clickable { onOpenQuestLog() }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("hud_active_quest_widget")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "🎯 OBJ: ",
+                        color = Color(0xFF00FFCC),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "${activeMain.title} (${activeMain.currentProgress}/${activeMain.targetProgress})",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
+
+                if (unclaimedCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFFFFCC00))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "CLAIM REWARD ($unclaimedCount)",
+                            color = Color.Black,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "[📜 QUEST LOG]",
+                        color = Color(0xFF80FFAA),
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
             }

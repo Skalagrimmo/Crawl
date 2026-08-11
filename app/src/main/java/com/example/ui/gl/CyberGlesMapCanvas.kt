@@ -27,7 +27,7 @@ fun CyberGlesMapCanvas(
     weatherState: WeatherState,
     playerStats: PlayerStats,
     lightMap: Array<FloatArray>,
-    gbcPalette: GbcPaletteMode = GbcPaletteMode.POCKET,
+    gbcPalette: GbcPaletteMode = GbcPaletteMode.MSX1_VDP,
     is3xFovMode: Boolean = true,
     showLcdMatrix: Boolean = true,
     showGbcBezel: Boolean = false,

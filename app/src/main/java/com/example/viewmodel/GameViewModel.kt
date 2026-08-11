@@ -7,9 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.engine.GameEngine
 import com.example.engine.LightingManager
 import com.example.engine.SaveManager
+import com.example.engine.QuestSystem
 import com.example.engine.SoundManager
 import com.example.engine.SoundType
 import com.example.engine.TurnManager
+import com.example.engine.WeatherSystem
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,11 +36,16 @@ enum class SaveOverlayMode {
     MANUAL_HELP
 }
 
-// Represents the state of our breach protocol style hacking puzzle
+enum class HackingMode {
+    BREACH_PROTOCOL, PATTERN_MATCH
+}
+
+// Represents the state of our breach protocol & pattern matching hacking puzzles
 data class HackingMinigameState(
     val active: Boolean = false,
     val targetDoorPos: Pair<Int, Int>? = null,
     val targetLootPos: Pair<Int, Int>? = null,
+    val mode: HackingMode = HackingMode.BREACH_PROTOCOL,
     val matrix: List<List<String>> = emptyList(),
     val sequence: List<String> = emptyList(),
     val bonusSequence: List<String> = emptyList(),
@@ -51,7 +58,12 @@ data class HackingMinigameState(
     val failed: Boolean = false,
     val selectedCells: Set<Pair<Int, Int>> = emptySet(),
     val terminalTitle: String = "BREACH_PROTOCOL // CYBERDECK BYPASS",
-    val logConsole: List<String> = emptyList()
+    val logConsole: List<String> = emptyList(),
+    val patternTargetSequence: List<String> = emptyList(),
+    val patternCommandPool: List<String> = emptyList(),
+    val patternUserSequence: List<String> = emptyList(),
+    val patternAttemptsLeft: Int = 4,
+    val patternMaxAttempts: Int = 4
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,6 +71,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val saveManager = SaveManager(application)
     val soundManager = SoundManager(application)
     private val turnManager = TurnManager()
+    val questSystem = QuestSystem()
+    val questState: StateFlow<QuestLogState> = questSystem.questState
 
     private val _gameScreenState = MutableStateFlow(GameScreenState.MAIN_MENU)
     val gameScreenState: StateFlow<GameScreenState> = _gameScreenState.asStateFlow()
@@ -95,6 +109,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val terminalLogs: StateFlow<List<String>> = _terminalLogs.asStateFlow()
 
     private val lightingManager = LightingManager()
+    private val weatherSystem = WeatherSystem()
 
     private val _lightMap = MutableStateFlow<Array<FloatArray>>(Array(0) { FloatArray(0) })
     val lightMap: StateFlow<Array<FloatArray>> = _lightMap.asStateFlow()
@@ -118,8 +133,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         log("SYS_INIT // Booting sector crawler firmware...")
         log("DECK_SECURE // Cyberdeck online.")
         log("LOCAL_RESONANCE // Clear atmospheric static.")
+
+        questSystem.setLogListener { msg -> log(msg) }
+
+        weatherSystem.addListener { _, newState, _ ->
+            _weatherState.value = newState
+            log("WEATHER_SHIFT // Grid environment transitioned: ${newState.condition.displayName}")
+            log("WEATHER_EFFECTS // Vision Mod: ${newState.condition.visionModifier} | Accuracy Mod: ${(newState.condition.accuracyModifier * 100).toInt()}% | DOT: ${newState.condition.dotDamagePerTurn} HP/turn")
+            log("FORECAST // Predictive weather radar indicates next shift: ${newState.forecast.displayName}")
+            updateLightMapAsync()
+        }
+
         refreshSlotMetadata()
         loadFloor(1)
+        soundManager.startBgm()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        soundManager.release()
     }
 
     // --- Menu & Save/Load System (Manual Save Only - No Autosaves) ---
@@ -168,11 +200,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             slotId = slotId,
             stats = _playerStats.value,
             world = _worldState.value,
-            weather = _weatherState.value
+            weather = _weatherState.value,
+            questData = questSystem.serializeState()
         )
         if (success) {
             refreshSlotMetadata()
-            log("MANUAL_SAVE_OK // Operational state written to Local Memory Slot #$slotId.")
+            log("MANUAL_SAVE_OK // Operational state written to Room Database Slot #$slotId.")
         } else {
             log("SAVE_ERR // Failed to write state to local memory.")
         }
@@ -263,6 +296,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _playerStats.value = saveData.playerStats
         _weatherState.value = saveData.weatherState
         _worldState.value = restoredWorld
+        questSystem.restoreState(saveData.serializedQuestData)
 
         // Store in cache
         floorCache[worldData.currentFloor] = FloorData(
@@ -364,6 +398,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Refresh weather description for the new zone
         updateWeatherDescription()
         updateLightMapAsync()
+        questSystem.onFloorCleared(floorNumber, _worldState.value.zone.name)
     }
 
     // Saves current active world state into our private floor cache
@@ -442,6 +477,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         // Perform Movement: Mutate explored in-place without copying 2D array
         GameEngine.revealArea(targetX, targetY, state.explored, state.width, state.height)
+        soundManager.playSound(SoundType.FOOTSTEP)
         _worldState.update {
             it.copy(
                 playerX = targetX,
@@ -476,34 +512,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Dynamic Weather State Manager ---
     fun triggerWeatherShift(forcedCondition: WeatherCondition? = null) {
-        val conditions = WeatherCondition.values()
         val nextCondition = forcedCondition ?: _weatherState.value.forecast
-        val newForecast = conditions[Random.nextInt(conditions.size)]
-        val nextTurns = 12 + Random.nextInt(15)
-
-        _weatherState.update {
-            it.copy(
-                condition = nextCondition,
-                turnsRemaining = nextTurns,
-                forecast = newForecast,
-                description = nextCondition.description
-            )
-        }
-        log("WEATHER_SHIFT // Grid environment changed to: ${nextCondition.displayName}")
-        log("WEATHER_EFFECTS // Accuracy Mod: ${(nextCondition.accuracyModifier * 100).toInt()}% | DOT: ${nextCondition.dotDamagePerTurn} HP/turn")
-        log("FORECAST // Predictive sensor reports next shift: ${newForecast.displayName}")
-
-        updateLightMapAsync()
+        val newState = weatherSystem.forceWeather(nextCondition, _playerStats.value)
+        _weatherState.value = newState
     }
 
     private fun advanceWeatherTurn() {
-        val ws = _weatherState.value
-        val remaining = ws.turnsRemaining - 1
-        if (remaining <= 0) {
-            triggerWeatherShift()
-        } else {
-            _weatherState.update { it.copy(turnsRemaining = remaining) }
-        }
+        val (newState, _) = weatherSystem.tickTurn(_playerStats.value)
+        _weatherState.value = newState
     }
 
     private fun updateWeatherDescription() {
@@ -534,7 +550,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val cond = ws.condition
         val zone = _worldState.value.zone
 
-        // 1. Acid Rain (LIGHT_RAIN / HEAVY_RAIN) Damage Over Time
+        // 1. Acid Rain & Data Storm Damage Over Time
         if (cond.dotDamagePerTurn > 0) {
             val dot = cond.dotDamagePerTurn
             _playerStats.update {
@@ -549,7 +565,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 it.copy(shield = currentShield, hp = currentHp)
             }
-            log("ACID_RAIN_DOT // Corrosive downpour siphoned $dot HP/Shield units!")
+            if (cond == WeatherCondition.DATA_STORM) {
+                log("DATA_STORM_DOT // Neural overclock stream feedback caused $dot damage!")
+            } else {
+                log("ATMOSPHERIC_DOT // ${cond.displayName} corrosive atmospheric feedback siphoned $dot HP/Shield units!")
+            }
             checkPlayerDeath()
         }
 
@@ -585,6 +605,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // --- Loot & Object Collection ---
     private fun collectLoot(lootType: LootType, coord: Pair<Int, Int>) {
         soundManager.playSound(SoundType.ITEM_LOOT)
+        questSystem.onLootCollected()
 
         _worldState.update {
             val mutableLoot = it.loot.toMutableMap()
@@ -640,6 +661,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _playerStats.update { it.copy(hp = it.maxHp, shield = it.maxShield) }
                 log("MEDBAY_STATION // Activated nanite regen pod. Full HP and Shield restored!")
             }
+            LootType.TURRET -> {
+                log("TURRET_ALERT // Automated Security Turret detected! Initializing BREACH_PROTOCOL / PATTERN_MATCH...")
+                startHackingMinigame(null, coord)
+                return
+            }
         }
     }
 
@@ -647,6 +673,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun startCombat(initialEnemy: Enemy) {
         val newState = turnManager.startCombat(_worldState.value, initialEnemy)
         _combatState.value = newState
+        val floorNum = _worldState.value.currentFloor
+        BestiaryManager.recordEncounter(initialEnemy, floorNum)
+        _worldState.value.enemies.values.forEach { e ->
+            val dist = maxOf(Math.abs(e.position.first - _worldState.value.playerX), Math.abs(e.position.second - _worldState.value.playerY))
+            if (dist <= 24 && e.hp > 0) {
+                BestiaryManager.recordEncounter(e, floorNum)
+            }
+        }
         log("TACTICAL_COMBAT // Intercepted ${newState.turnQueue.size - 1} hostiles on local grid.")
     }
 
@@ -720,6 +754,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         when (skill) {
             CombatSkill.MELEE_STRIKE -> {
+                soundManager.playSound(SoundType.COMBAT_HIT)
                 if (enemyAtTarget != null) {
                     val baseDmg = (pStats.attack * pStats.weaponModMultiplier).toInt()
                     val variation = Random.nextInt(6) - 2
@@ -731,6 +766,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             CombatSkill.RANGED_SHOT -> {
+                soundManager.playSound(SoundType.COMBAT_HIT)
                 if (enemyAtTarget != null) {
                     val baseDmg = pStats.attack + 8
                     val variation = Random.nextInt(8) - 3
@@ -742,6 +778,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             CombatSkill.FIREBALL -> {
+                soundManager.playSound(SoundType.COMBAT_HIT)
                 actionLog.add("FIREBALL // Plasma explosion at ($targetX, $targetY)!")
                 // Spawns 3x3 FIRE surface & checks elemental reactions!
                 for (dx in -1..1) {
@@ -768,11 +805,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 enemyAtTarget?.let { applyDamageToEnemy(it, 22, mutableEnemies, actionLog) }
             }
             CombatSkill.POISON_DART -> {
+                soundManager.playSound(SoundType.COMBAT_HIT)
                 actionLog.add("TOXIC // Acid canister burst at ($targetX, $targetY).")
                 mutableSurfaces[targetPos] = TileSurface(SurfaceType.POISON, 4)
                 enemyAtTarget?.let { applyDamageToEnemy(it, 16, mutableEnemies, actionLog) }
             }
             CombatSkill.SHOCK_PULSE -> {
+                soundManager.playSound(SoundType.COMBAT_HIT)
                 actionLog.add("SHOCK // High voltage discharge at ($targetX, $targetY).")
                 val isWaterTile = world.isWater(targetX, targetY) || mutableSurfaces[targetPos]?.type == SurfaceType.WATER
                 if (isWaterTile) {
@@ -782,6 +821,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 enemyAtTarget?.let { applyDamageToEnemy(it, 18, mutableEnemies, actionLog) }
             }
             CombatSkill.TELEPORT -> {
+                soundManager.playSound(SoundType.TERMINAL_CLICK)
                 if (!world.walls[targetY][targetX] && !mutableEnemies.containsKey(targetPos)) {
                     _worldState.update { it.copy(playerX = targetX, playerY = targetY) }
                     actionLog.add("TELEPORT // Blink re-positioned chassis to ($targetX, $targetY).")
@@ -790,6 +830,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             CombatSkill.SHIELD_REPAIR -> {
+                soundManager.playSound(SoundType.SHIELD_BLOCK)
                 _playerStats.update { it.copy(shield = minOf(it.maxShield, it.shield + 30)) }
                 actionLog.add("REPAIR // Nanite pulse restored +30 Shield!")
             }
@@ -848,6 +889,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val actionLog = mutableListOf<String>()
+        soundManager.playSound(SoundType.FOOTSTEP)
         _worldState.update { it.copy(playerX = nx, playerY = ny, playerDirection = Pair(dx, dy)) }
         val newAp = cs.playerAp - apCost
         actionLog.add("STEP // Moved to ($nx, $ny). [-$apCost AP]")
@@ -937,6 +979,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (hp <= 0) {
+            soundManager.playSound(SoundType.ENEMY_DEFEAT)
+            BestiaryManager.recordDefeat(enemy)
+            questSystem.onEnemyDefeated(enemy.name, isBoss = enemy.id.startsWith("boss_") || enemy.maxHp >= 100)
             actionLog.add("NEUTRALIZED // ${enemy.name} destroyed! [+${enemy.expValue} EXP, +${enemy.creditValue} Credits]")
             mutableEnemies.remove(enemy.position)
             _playerStats.update { current ->
@@ -1003,19 +1048,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Interactive Hacking Breach Protocol Minigame ---
+    // --- Interactive Hacking Breach Protocol & Pattern Matching Minigame ---
     fun startHackingMinigame(doorPos: Pair<Int, Int>?, lootPos: Pair<Int, Int>?) {
         val stats = _playerStats.value
+        val isTurret = lootPos != null && _worldState.value.loot[lootPos] == LootType.TURRET
+        val initialMode = if (isTurret) HackingMode.PATTERN_MATCH else HackingMode.BREACH_PROTOCOL
+
         // Max buffer scales with hacking skill (Base 4, 5 if skill >= 25, 6 if skill >= 40)
         val maxBuffer = 4 + (if (stats.hackingSkill >= 25) 1 else 0) + (if (stats.hackingSkill >= 40) 1 else 0)
 
-        // Code pool
+        // Code pool for Breach Protocol matrix
         val codePool = listOf("1C", "55", "E9", "7A", "BD", "1F")
-        
-        // Generate a 4x4 matrix
         val matrix = List(4) { List(4) { codePool.random() } }
 
-        // Pick a guaranteed valid path in the matrix starting from Row 0 to ensure solvability
         val r0Col = Random.nextInt(4)
         val c0Row = Random.nextInt(4)
         val r1Col = Random.nextInt(4)
@@ -1026,12 +1071,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val sequenceSize = 2 + Random.nextInt(2) // 2 or 3
         val sequence = if (sequenceSize == 2) listOf(code1, code2) else listOf(code1, code2, code3)
-        
-        // Bonus Daemon sequence for extra datamine payout
         val bonusSequence = listOf(codePool.random(), codePool.random())
 
+        // Pattern matching sequence generation (e.g. for Security Turrets & Locked Doors)
+        val allCmds = listOf(
+            "SYSCALL", "OVERRIDE", "BUFFER", "BYPASS",
+            "DECRYPT", "KERNEL", "INJECT", "VECTOR",
+            "STACK_CLR", "FLUSH_RAM", "SPOOF_ID", "MEM_DUMP"
+        ).shuffled(Random)
+        val patternSeqLen = if (isTurret) 3 else 4
+        val patternTarget = (1..patternSeqLen).map { allCmds.random(Random) }
+        val patternPool = (patternTarget + allCmds).distinct().take(9).shuffled(Random)
+
         val title = when {
-            doorPos != null -> "PORTAL_GATEWAY // SECURITY OVERRIDE"
+            isTurret -> "SECURITY_TURRET // FIREWALL OVERRIDE CIPHER"
+            doorPos != null -> "PORTAL_GATEWAY // PATTERN & BREACH OVERRIDE"
             lootPos != null -> "DATA_BANK // ENCRYPTED CORE REPOSITORY"
             else -> "BREACH_PROTOCOL // CYBERDECK BYPASS"
         }
@@ -1041,19 +1095,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 active = true,
                 targetDoorPos = doorPos,
                 targetLootPos = lootPos,
+                mode = initialMode,
                 matrix = matrix,
                 sequence = sequence,
                 bonusSequence = bonusSequence,
                 buffer = emptyList(),
                 maxBuffer = maxBuffer,
-                isRowSelection = true, // Start with Row 0
+                isRowSelection = true,
                 activeIndex = 0,
                 solved = false,
                 bonusSolved = false,
                 failed = false,
                 selectedCells = emptySet(),
                 terminalTitle = title,
-                logConsole = listOf("SYS_INIT // ICE defense matrix active.", "SELECT ROW 1 NODE TO INJECT CODE...")
+                logConsole = listOf(
+                    "SYS_INIT // Security node engaged.",
+                    if (isTurret) "MATCH COMMAND PATTERN SEQUENCE TO DISABLE TURRET..." else "SELECT ROW 1 NODE TO INJECT CODE..."
+                ),
+                patternTargetSequence = patternTarget,
+                patternCommandPool = patternPool,
+                patternUserSequence = emptyList(),
+                patternAttemptsLeft = 4,
+                patternMaxAttempts = 4
             )
         }
     }
@@ -1131,6 +1194,74 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Pattern Matching Hacking Actions
+    fun clickPatternCommand(cmd: String) {
+        val hs = _hackingState.value
+        if (!hs.active || hs.solved || hs.failed) return
+        if (hs.patternUserSequence.size < hs.patternTargetSequence.size) {
+            val updated = hs.patternUserSequence + cmd
+            soundManager.playSound(SoundType.TERMINAL_CLICK)
+
+            if (updated.size == hs.patternTargetSequence.size) {
+                if (updated == hs.patternTargetSequence) {
+                    soundManager.playSound(SoundType.HACKING_SUCCESS)
+                    _hackingState.update {
+                        it.copy(
+                            patternUserSequence = updated,
+                            solved = true,
+                            logConsole = (it.logConsole + "> PATTERN_MATCH_SUCCESS // Encryption Cipher Cracked!").takeLast(4)
+                        )
+                    }
+                    applyHackingSuccess()
+                } else {
+                    val matches = updated.zip(hs.patternTargetSequence).count { it.first == it.second }
+                    val attempts = hs.patternAttemptsLeft - 1
+                    soundManager.playSound(SoundType.HACKING_ERROR)
+
+                    if (attempts <= 0) {
+                        _hackingState.update {
+                            it.copy(
+                                patternUserSequence = updated,
+                                patternAttemptsLeft = attempts,
+                                failed = true,
+                                logConsole = (it.logConsole + "! PATTERN_DENIED // Attempts exhausted. Security lockdown.").takeLast(4)
+                            )
+                        }
+                        log("SEC_LOCKDOWN // Pattern matching failed. Target terminal locked.")
+                    } else {
+                        _hackingState.update {
+                            it.copy(
+                                patternUserSequence = emptyList(),
+                                patternAttemptsLeft = attempts,
+                                logConsole = (it.logConsole + "! PATTERN_MISMATCH ($matches/${hs.patternTargetSequence.size} matches) // Retrying...").takeLast(4)
+                            )
+                        }
+                    }
+                }
+            } else {
+                _hackingState.update { it.copy(patternUserSequence = updated) }
+            }
+        }
+    }
+
+    fun removePatternCommand() {
+        val hs = _hackingState.value
+        if (!hs.active || hs.solved || hs.failed || hs.patternUserSequence.isEmpty()) return
+        _hackingState.update { it.copy(patternUserSequence = it.patternUserSequence.dropLast(1)) }
+    }
+
+    fun resetPatternSequence() {
+        val hs = _hackingState.value
+        if (!hs.active || hs.solved || hs.failed) return
+        _hackingState.update { it.copy(patternUserSequence = emptyList()) }
+    }
+
+    fun switchHackingMode(newMode: HackingMode) {
+        val hs = _hackingState.value
+        if (!hs.active || hs.solved || hs.failed) return
+        _hackingState.update { it.copy(mode = newMode) }
+    }
+
     fun autoBypassWithKeycard() {
         val hs = _hackingState.value
         if (!hs.active || hs.solved) return
@@ -1142,8 +1273,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _hackingState.update {
                 it.copy(
                     buffer = hs.sequence,
+                    patternUserSequence = hs.patternTargetSequence,
                     solved = true,
-                    logConsole = hs.logConsole + "> KEYCARD_OVERRIDE // ICE forced open."
+                    logConsole = hs.logConsole + "> KEYCARD_OVERRIDE // Target forced open."
                 )
             }
             applyHackingSuccess()
@@ -1153,8 +1285,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _hackingState.update {
                 it.copy(
                     buffer = hs.sequence,
+                    patternUserSequence = hs.patternTargetSequence,
                     solved = true,
-                    logConsole = hs.logConsole + "> DECRYPT_CHIP // ICE forced open."
+                    logConsole = hs.logConsole + "> DECRYPT_CHIP // Target forced open."
                 )
             }
             applyHackingSuccess()
@@ -1176,6 +1309,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (doorPos != null) {
+            questSystem.onDoorHacked()
             _worldState.update {
                 val newDoors = it.doors.toMutableMap()
                 val oldDoor = newDoors[doorPos]
@@ -1188,7 +1322,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             log("BREACH_SUCCESS // Security portal override complete. +25 EXP, +2 Hacking Skill.")
         } else if (lootPos != null) {
             val lootType = _worldState.value.loot[lootPos]
-            if (lootType != null) {
+            if (lootType == LootType.TURRET) {
+                _playerStats.update { it.copy(exp = it.exp + 45, credits = it.credits + 90, hackingSkill = it.hackingSkill + 3) }
+                log("TURRET_DISABLED // Security Turret pattern override successful! Turret offline. +45 EXP, +90 Credits, +3 Hacking Skill.")
+                _worldState.update { ws ->
+                    val newLoot = ws.loot.toMutableMap()
+                    newLoot.remove(lootPos)
+                    ws.copy(loot = newLoot)
+                }
+            } else if (lootType != null) {
                 collectLoot(lootType, lootPos)
             } else {
                 val lootAmt = 80 + Random.nextInt(40)
@@ -1366,6 +1508,39 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             loadFloor(nextFloor)
         } else {
             log("USE_ERR // You are not situated on the elevator lift console (rendered as ⛛).")
+        }
+    }
+
+    fun claimQuestReward(questId: String) {
+        val reward = questSystem.claimReward(questId) ?: return
+        soundManager.playSound(SoundType.ITEM_LOOT)
+        if (reward.credits > 0) {
+            _playerStats.update { it.copy(credits = it.credits + reward.credits) }
+        }
+        if (reward.exp > 0) {
+            _playerStats.update { current ->
+                val (newStats, addedPoints) = current.addExp(reward.exp)
+                if (addedPoints > 0) {
+                    log("LEVEL_UP // Reached Level ${newStats.level}! +$addedPoints Attribute Points granted.")
+                }
+                newStats
+            }
+        }
+        if (reward.item != null) {
+            when {
+                reward.item.contains("Medkit", ignoreCase = true) -> {
+                    _playerStats.update { it.copy(medkits = it.medkits + 1) }
+                }
+                reward.item.contains("Shield", ignoreCase = true) -> {
+                    _playerStats.update { it.copy(shieldCells = it.shieldCells + 1) }
+                }
+                reward.item.contains("Mod", ignoreCase = true) -> {
+                    _playerStats.update { it.copy(weaponModMultiplier = it.weaponModMultiplier + 0.15f) }
+                }
+                reward.item.contains("Keycard", ignoreCase = true) -> {
+                    _playerStats.update { it.copy(keycards = it.keycards + 1) }
+                }
+            }
         }
     }
 }

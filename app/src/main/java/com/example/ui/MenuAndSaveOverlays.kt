@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.engine.SoundManager
 import com.example.model.SaveSlotMetadata
 import com.example.ui.theme.*
 import com.example.viewmodel.GameViewModel
@@ -227,7 +228,9 @@ fun MainMenuScreen(
 @Composable
 fun PauseOverlay(
     viewModel: GameViewModel,
-    isLandscape: Boolean
+    isLandscape: Boolean,
+    onOpenBestiary: () -> Unit = {},
+    onOpenQuestLog: () -> Unit = {}
 ) {
     Dialog(
         onDismissRequest = { viewModel.togglePause() },
@@ -293,6 +296,28 @@ fun PauseOverlay(
                         color = CyberSecondary,
                         testTag = "pause_load_button",
                         onClick = { viewModel.openSaveOverlay(SaveOverlayMode.LOAD_SELECT) }
+                    )
+
+                    MenuBigButton(
+                        text = "📜 MISSION & QUEST LOG",
+                        subtext = "Track operative objectives, contracts, and claim rewards",
+                        color = Color(0xFF00FFCC),
+                        testTag = "pause_quest_log_button",
+                        onClick = {
+                            viewModel.togglePause()
+                            onOpenQuestLog()
+                        }
+                    )
+
+                    MenuBigButton(
+                        text = "👾 THREAT BESTIARY DATABASE",
+                        subtext = "Review discovered enemy specs, stats, and drop tables",
+                        color = Color(0xFF00FFCC),
+                        testTag = "pause_bestiary_button",
+                        onClick = {
+                            viewModel.togglePause()
+                            onOpenBestiary()
+                        }
                     )
 
                     MenuBigButton(
@@ -652,9 +677,13 @@ fun SettingsOverlay(
     onCrtShaderToggle: (Boolean) -> Unit,
     showCrtFlicker: Boolean,
     onCrtFlickerToggle: (Boolean) -> Unit,
+    soundManager: SoundManager? = null,
     isLandscape: Boolean = false,
     onDismiss: () -> Unit
 ) {
+    var bgmActive by remember { mutableStateOf(soundManager?.isBgmPlaying ?: false) }
+    var bgmVol by remember { mutableFloatStateOf(soundManager?.bgmVolume ?: 0.5f) }
+    var sfxVol by remember { mutableFloatStateOf(soundManager?.sfxVolume ?: 0.8f) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -683,7 +712,7 @@ fun SettingsOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "⚙️ DISPLAY & WEATHER SETTINGS",
+                        text = "⚙️ AUDIO, DISPLAY & WEATHER SETTINGS",
                         color = CyberPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -703,6 +732,120 @@ fun SettingsOverlay(
                 }
 
                 HorizontalDivider(color = CyberPrimary.copy(alpha = 0.3f), thickness = 1.dp)
+
+                // 0. Audio & IDM Chiptune Synth Music Section
+                if (soundManager != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF181824))
+                            .border(1.dp, Color(0xFF2C2C40), RoundedCornerShape(8.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "🎵 AUDIO & IDM CHIPTUNE MUSIC",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+
+                        // BGM Switch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🎧 IDM Chiptune Synth BGM Track",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Switch(
+                                checked = bgmActive,
+                                onCheckedChange = { active ->
+                                    bgmActive = active
+                                    if (active) soundManager.startBgm() else soundManager.stopBgm()
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = CyberPrimary,
+                                    checkedTrackColor = CyberPrimary.copy(alpha = 0.4f)
+                                )
+                            )
+                        }
+
+                        // BGM Volume Slider
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "🎼 Music Volume",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text(
+                                    text = "${(bgmVol * 100).toInt()}%",
+                                    color = CyberSecondary,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Slider(
+                                value = bgmVol,
+                                onValueChange = { v ->
+                                    bgmVol = v
+                                    soundManager.setBgmVolume(v)
+                                },
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = CyberPrimary,
+                                    activeTrackColor = CyberPrimary,
+                                    inactiveTrackColor = Color(0xFF333344)
+                                )
+                            )
+                        }
+
+                        // SFX Volume Slider
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "💥 SFX Volume (Footsteps & Combat Hits)",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text(
+                                    text = "${(sfxVol * 100).toInt()}%",
+                                    color = CyberSecondary,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Slider(
+                                value = sfxVol,
+                                onValueChange = { v ->
+                                    sfxVol = v
+                                    soundManager.setSfxVolume(v)
+                                },
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = CyberPrimary,
+                                    activeTrackColor = CyberPrimary,
+                                    inactiveTrackColor = Color(0xFF333344)
+                                )
+                            )
+                        }
+                    }
+                }
 
                 // 1. Weather Particle Intensity Section
                 Column(
@@ -802,30 +945,37 @@ fun SettingsOverlay(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        GbcPaletteMode.values().take(3).forEach { mode ->
-                            val isSelected = gbcPalette == mode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isSelected) mode.dark else Color(0xFF222233))
-                                    .border(1.dp, if (isSelected) mode.light else Color(0xFF444455), RoundedCornerShape(6.dp))
-                                    .clickable { onPaletteChange(mode) }
-                                    .padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                        GbcPaletteMode.values().toList().chunked(2).forEach { rowModes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = mode.displayName,
-                                    color = mode.light,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    textAlign = TextAlign.Center
-                                )
+                                rowModes.forEach { mode ->
+                                    val isSelected = gbcPalette == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isSelected) mode.dark else Color(0xFF121F17))
+                                            .border(1.dp, if (isSelected) mode.light else Color(0xFF224430), RoundedCornerShape(6.dp))
+                                            .clickable { onPaletteChange(mode) }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = mode.displayName,
+                                            color = if (isSelected) mode.light else Color(0xFF80C098),
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

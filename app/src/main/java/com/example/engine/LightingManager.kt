@@ -22,14 +22,14 @@ class LightingManager {
     fun generateLightSources(worldState: WorldState, weather: WeatherCondition = WeatherCondition.CLEAR): List<LightSource> {
         val sources = mutableListOf<LightSource>()
 
-        // 1. Streetlights & Neon Terminals (Monochrome high-contrast light sources)
+        // 1. Streetlights & Neon Terminals (Matrix & 13th Floor Cyberpunk VDP light sources)
         for ((pos, _) in worldState.doors) {
             sources.add(
                 LightSource(
                     position = pos,
                     radius = 13.5f,
                     intensity = 0.85f,
-                    colorHex = 0xFFFFFFFF, // Crisp monochrome white glow
+                    colorHex = 0xFF00FF66, // Matrix Green Phosphor Glow
                     type = LightType.NEON
                 )
             )
@@ -44,7 +44,7 @@ class LightingManager {
                             position = center,
                             radius = 18.0f,
                             intensity = 0.8f,
-                            colorHex = 0xFFE0E0E0, // Bright monochrome silver
+                            colorHex = 0xFF00E5FF, // 13th Floor VR Cyan Glow
                             type = LightType.NEON
                         )
                     )
@@ -55,7 +55,7 @@ class LightingManager {
                             position = center,
                             radius = 15.0f,
                             intensity = 0.9f,
-                            colorHex = 0xFFCCCCCC, // High-vis slate grey
+                            colorHex = 0xFFFF0055, // Laser Crimson Red Glow
                             type = LightType.NEON
                         )
                     )
@@ -66,7 +66,7 @@ class LightingManager {
                             position = center,
                             radius = 16.5f,
                             intensity = 0.75f,
-                            colorHex = 0xFFB0B0B0, // Server silver
+                            colorHex = 0xFF42EBFA, // MSX VDP Cyan Server Glow
                             type = LightType.NEON
                         )
                     )
@@ -77,7 +77,7 @@ class LightingManager {
                             position = center,
                             radius = 15.0f,
                             intensity = 0.7f,
-                            colorHex = 0xFFD8D8D8, // Light grey window
+                            colorHex = 0xFFFFB000, // 13th Floor Gold Amber Window
                             type = LightType.WINDOW
                         )
                     )
@@ -88,7 +88,7 @@ class LightingManager {
                             position = center,
                             radius = 12.0f,
                             intensity = 0.6f,
-                            colorHex = 0xFF999999,
+                            colorHex = 0xFF21C842, // MSX Medium Green
                             type = LightType.STREET
                         )
                     )
@@ -105,7 +105,7 @@ class LightingManager {
                             position = Pair(x, y),
                             radius = 15.0f,
                             intensity = 0.85f,
-                            colorHex = 0xFFE5E5E5, // Off-white streetlight
+                            colorHex = 0xFF00E5FF, // Neon Cyber Streetlight
                             type = LightType.STREET
                         )
                     )
@@ -123,7 +123,7 @@ class LightingManager {
                 position = playerPos,
                 radius = adjustedRadius,
                 intensity = 0.95f,
-                colorHex = 0xFFFFFFFF,
+                colorHex = 0xFFD0FFDF, // Matrix Phosphor Green Flashlight
                 type = LightType.PLAYER,
                 direction = worldState.playerDirection
             )
@@ -136,7 +136,7 @@ class LightingManager {
                     position = enemyPos,
                     radius = 12.0f,
                     intensity = 0.85f,
-                    colorHex = 0xFFAAAAAA, // Slate search cone
+                    colorHex = 0xFFFF3366, // Crimson Laser Search Cone
                     type = LightType.ENEMY
                 )
             )

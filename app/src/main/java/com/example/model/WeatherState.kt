@@ -13,7 +13,7 @@ enum class WeatherCondition(
     val apCostModifier: Int = 0          // Extra AP penalty per move under heavy weather
 ) {
     CLEAR(
-        displayName = "MONOCHROME CLEAR",
+        displayName = "MSX VDP CLEAR",
         description = "TERMINAL OPTICS OPTIMAL // ZERO ATMOSPHERIC INTERFERENCE",
         noiseReduction = 0.0f,
         visionModifier = 0,
@@ -95,6 +95,18 @@ enum class WeatherCondition(
         dotDamagePerTurn = 2,
         mapHazardDensity = 0.10f,
         apCostModifier = 0
+    ),
+    DATA_STORM(
+        displayName = "DATA STORM",
+        description = "NEURAL OVERCLOCK STREAM // HACKING +8 | VISION -2 | ACCURACY -25% | -6 HP DOT",
+        noiseReduction = 0.20f,
+        visionModifier = -2,
+        concealmentBonus = 0.25f,
+        glitchDistortion = true,
+        accuracyModifier = 0.75f,
+        dotDamagePerTurn = 6,
+        mapHazardDensity = 0.25f,
+        apCostModifier = 1
     )
 }
 

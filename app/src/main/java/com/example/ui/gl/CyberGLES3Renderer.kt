@@ -30,7 +30,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
     @Volatile
     private var lightMap: Array<FloatArray>? = null
     @Volatile
-    private var gbcPalette: GbcPaletteMode = GbcPaletteMode.POCKET
+    private var gbcPalette: GbcPaletteMode = GbcPaletteMode.MSX1_VDP
     @Volatile
     private var is3xFovMode: Boolean = true
     @Volatile
@@ -44,8 +44,6 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
     val camera = OrthographicCamera2D()
     private val shader = GridOrthoShader()
     private val spriteShader = SpriteShader()
-
-    private var playerTextureId = 0
 
     private var viewportWidth = 800f
     private var viewportHeight = 600f
@@ -112,7 +110,13 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         this.showLcdMatrix = showLcdMatrix
         this.showGbcBezel = showGbcBezel
         this.weatherIntensity = weatherIntensity
-        this.dungeonGridMap = DungeonGridMap.fromWorldState(worldState)
+
+        val currentGrid = this.dungeonGridMap
+        if (currentGrid == null || currentGrid.width != worldState.width || currentGrid.height != worldState.height) {
+            this.dungeonGridMap = DungeonGridMap.fromWorldState(worldState)
+        } else {
+            currentGrid.updateFromWorldState(worldState)
+        }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -125,12 +129,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         shader.initialize()
         spriteShader.initialize()
 
-        appContext?.let { ctx ->
-            val resId = ctx.resources.getIdentifier("img_player_sprite_1785314778083", "drawable", ctx.packageName)
-            if (resId != 0) {
-                playerTextureId = SpriteShader.loadTexture(ctx, resId)
-            }
-        }
+        // Player texture loading disabled
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -236,9 +235,9 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
 
                 if (tile.isWall) {
                     // Render 3D Isometric Wall Block
-                    val topColor = multiplyColor(palette.mid, lightVal)
-                    val leftColor = multiplyColor(palette.dark, lightVal * 0.75f)
-                    val rightColor = multiplyColor(palette.dark, lightVal * 0.55f)
+                    val topColor = applyPaletteFilter(multiplyColor(palette.mid, lightVal), palette)
+                    val leftColor = applyPaletteFilter(multiplyColor(palette.dark, lightVal * 0.75f), palette)
+                    val rightColor = applyPaletteFilter(multiplyColor(palette.dark, lightVal * 0.55f), palette)
 
                     val topZ = depthZ + 5f
                     val wTY = tY - baseWallHeight
@@ -247,7 +246,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                     val wLY = lY - baseWallHeight
 
                     addDiamond(tX, wTY, rX, wRY, bX, wBY, lX, wLY, topZ, topColor)
-                    addDiamondOutline(tX, wTY, rX, wRY, bX, wBY, lX, wLY, topZ + 0.1f, palette.light)
+                    addDiamondOutline(tX, wTY, rX, wRY, bX, wBY, lX, wLY, topZ + 0.1f, applyPaletteFilter(palette.light, palette))
 
                     // Left Face
                     addQuad(
@@ -322,39 +321,50 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                                     floorBaseColor.alpha
                                 )
                             }
+                            WeatherCondition.DATA_STORM -> {
+                                floorBaseColor = Color(
+                                    (floorBaseColor.red * 0.6f).coerceIn(0f, 1f),
+                                    (floorBaseColor.green * 1.2f).coerceIn(0f, 1f),
+                                    (floorBaseColor.blue * 1.3f).coerceIn(0f, 1f),
+                                    floorBaseColor.alpha
+                                )
+                            }
                             else -> {}
                         }
                     }
 
                     val litColor = multiplyColor(floorBaseColor, lightVal)
-                    addDiamond(tX, tY, rX, rY, bX, bY, lX, lY, depthZ, litColor)
+                    val filteredColor = applyPaletteFilter(litColor, palette)
+                    addDiamond(tX, tY, rX, rY, bX, bY, lX, lY, depthZ, filteredColor)
 
                     // Procedural Grid Line Accent
-                    val outlineColor = when (tile.type) {
+                    val rawOutlineColor = when (tile.type) {
                         GridTileType.FIRE_HAZARD -> Color(0xFFFF9900)
                         GridTileType.POISON_HAZARD -> Color(0xFFCC00FF)
                         GridTileType.ELECTRIFIED_HAZARD -> Color(0xFF80F0FF)
                         GridTileType.ROOM_FLOOR -> multiplyColor(palette.light, lightVal * 0.35f)
                         else -> multiplyColor(palette.mid, lightVal * 0.3f)
                     }
+                    val outlineColor = applyPaletteFilter(rawOutlineColor, palette)
                     addDiamondOutline(tX, tY, rX, rY, bX, bY, lX, lY, depthZ + 0.1f, outlineColor)
                 }
 
                 // Render Doors
                 if (tile.type == GridTileType.DOOR_OPEN || tile.type == GridTileType.DOOR_CLOSED) {
-                    val doorColor = if (tile.type == GridTileType.DOOR_OPEN) Color(0xFF4CAF50) else Color(0xFFFF9800)
+                    val rawDoorColor = if (tile.type == GridTileType.DOOR_OPEN) Color(0xFF4CAF50) else Color(0xFFFF9800)
+                    val doorColor = applyPaletteFilter(rawDoorColor, palette)
                     addDiamond(tX, tY - 4f, rX - 4f, rY, bX, bY + 4f, lX + 4f, lY, depthZ + 1f, doorColor)
                 }
 
                 // Render Loot / Chests
                 if (tile.type == GridTileType.LOOT_CHEST) {
-                    val lootColor = Color(0xFFFFD700)
+                    val lootColor = applyPaletteFilter(Color(0xFFFFD700), palette)
                     addDiamond(tX, tY - 8f, rX - 6f, rY, bX, bY + 6f, lX + 6f, lY, depthZ + 2f, lootColor)
                 }
 
                 // Render Exit / Stairs
                 if (tile.type == GridTileType.EXIT_STAIRS) {
-                    val exitColor = Color(0xFF00E676)
+                    val exitColor = applyPaletteFilter(Color(0xFF00E676), palette)
                     addDiamond(tX, tY - 12f, rX - 8f, rY, bX, bY + 8f, lX + 8f, lY, depthZ + 3f, exitColor)
                 }
             }
@@ -367,7 +377,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
             val eIsoX = (ex - ey) * (baseIsoTileW / 2f)
             val eIsoY = (ex + ey) * (baseIsoTileH / 2f)
 
-            val enemyColor = Color(0xFFFF5252)
+            val enemyColor = applyPaletteFilter(Color(0xFFFF5252), palette)
             addCirclePoly(eIsoX, eIsoY - baseIsoTileH * 0.4f, 10f, baseIsoTileW * 0.35f, 8, enemyColor)
         }
 
@@ -376,7 +386,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         val pIsoY = playerIsoY
 
         // 4a. Ground Shadow Base
-        val shadowColor = Color(0x66000000)
+        val shadowColor = applyPaletteFilter(Color(0x66000000), palette)
         addDiamond(
             pIsoX, pIsoY - baseIsoTileH * 0.2f,
             pIsoX + baseIsoTileW * 0.35f, pIsoY,
@@ -387,7 +397,8 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
 
         // 4b. Pulsing Neon Cyberpunk Visor Aura Ring
         val pulse = (sin(System.currentTimeMillis() * 0.005f) * 0.5f + 0.5f)
-        val visorGlowColor = if (stats.isNightVisionActive) Color(0xFF00FF66) else Color(0xFF00E5FF)
+        val rawVisorColor = if (stats.isNightVisionActive) Color(0xFF00FF66) else Color(0xFF00E5FF)
+        val visorGlowColor = applyPaletteFilter(rawVisorColor, palette)
         addDiamondOutline(
             pIsoX, pIsoY - baseIsoTileH * 0.45f,
             pIsoX + baseIsoTileW * 0.45f, pIsoY,
@@ -402,16 +413,17 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         val dirDy = dir.second.toFloat()
         val pointerIsoX = pIsoX + (dirDx - dirDy) * (baseIsoTileW * 0.35f)
         val pointerIsoY = pIsoY + (dirDx + dirDy) * (baseIsoTileH * 0.35f)
-        addCirclePoly(pointerIsoX, pointerIsoY, 17f, 6f, 6, Color(0xFFFFE500))
+        val pointerColor = applyPaletteFilter(Color(0xFFFFE500), palette)
+        addCirclePoly(pointerIsoX, pointerIsoY, 17f, 6f, 6, pointerColor)
 
         // 4d. Humanoid Character Geometry (Legs, Torso, Armor, Shoulders, Head & Visor)
         val headY = pIsoY - baseIsoTileH * 1.6f
         val torsoY = pIsoY - baseIsoTileH * 1.0f
         val legsY = pIsoY - baseIsoTileH * 0.4f
 
-        val armorBaseColor = Color(0xFF1E2230)
-        val armorHighlight = Color(0xFF2E3448)
-        val coreGlow = Color(0xFF00E5FF)
+        val armorBaseColor = applyPaletteFilter(Color(0xFF1E2230), palette)
+        val armorHighlight = applyPaletteFilter(Color(0xFF2E3448), palette)
+        val coreGlow = applyPaletteFilter(Color(0xFF00E5FF), palette)
 
         // Legs (Left & Right Cyber Limbs)
         addRect(pIsoX - 6f, legsY - 8f, pIsoX - 2f, pIsoY - 2f, 18f, armorBaseColor)
@@ -453,13 +465,23 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
             lineVertexCount = 0
             var lx = 0f
             val lcdStep = 6f
+            val lcdColor = applyPaletteFilter(Color.Black.copy(alpha = 0.12f), palette)
             while (lx < viewportWidth) {
-                pushLineVertex(lx, 0f, 30f, 0f, 0f, 0f, 0.12f)
-                pushLineVertex(lx, viewportHeight, 30f, 0f, 0f, 0f, 0.12f)
+                pushLineVertex(lx, 0f, 30f, lcdColor.red, lcdColor.green, lcdColor.blue, 0.12f)
+                pushLineVertex(lx, viewportHeight, 30f, lcdColor.red, lcdColor.green, lcdColor.blue, 0.12f)
                 lx += lcdStep
+            }
+            var ly = 0f
+            while (ly < viewportHeight) {
+                pushLineVertex(0f, ly, 30f, lcdColor.red, lcdColor.green, lcdColor.blue, 0.12f)
+                pushLineVertex(viewportWidth, ly, 30f, lcdColor.red, lcdColor.green, lcdColor.blue, 0.12f)
+                ly += lcdStep
             }
             drawLineBatch()
         }
+
+        // 6. GBC Hardware Bezel Frame Overlay Pass
+        renderGbcBezelOverlay(palette)
     }
 
     private fun drawTriangleBatch() {
@@ -508,13 +530,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
 
         spriteShader.use()
         spriteShader.setOrthoMatrix(camera.mvpMatrix)
-
-        if (playerTextureId != 0) {
-            spriteShader.setUseTexture(true)
-            spriteShader.bindTexture(playerTextureId)
-        } else {
-            spriteShader.setUseTexture(false)
-        }
+        spriteShader.setUseTexture(false)
 
         spriteBuffer.position(0)
         spriteBuffer.put(spriteData, 0, spriteVertexCount * SPRITE_STRIDE_FLOATS)
@@ -719,13 +735,15 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         val condition = weather.condition
         val timeSec = (System.currentTimeMillis() % 1000000L) * 0.001f
         val intensity = weatherIntensity.coerceIn(0f, 2f)
+        val palette = gbcPalette
 
         when (condition) {
             WeatherCondition.LIGHT_RAIN, WeatherCondition.HEAVY_RAIN -> {
                 val isHeavy = condition == WeatherCondition.HEAVY_RAIN
                 val baseCount = if (isHeavy) 260 else 130
                 val count = (baseCount * intensity).toInt()
-                val rainColor = if (isHeavy) Color(0xDD7FFF00) else Color(0xAA39FF14) // Acid Green / Corrosive Yellow-Green
+                val rawRainColor = if (isHeavy) Color(0xDD7FFF00) else Color(0xAA39FF14) // Acid Green / Corrosive Yellow-Green
+                val rainColor = applyPaletteFilter(rawRainColor, palette)
                 val speed = if (isHeavy) 620f else 420f
                 val streakLen = if (isHeavy) 22f else 14f
 
@@ -744,6 +762,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                 // Splashes on ground tiles for heavy acid rain
                 if (isHeavy && intensity > 0.1f) {
                     val splashCount = (18 * intensity).toInt()
+                    val splashColorBase = applyPaletteFilter(Color(0xFF7FFF00), palette)
                     for (i in 0 until splashCount) {
                         val splashSeed = i * 997 + (timeSec * 8f).toInt()
                         val sx = ((splashSeed * 17) % viewportWidth.toInt()).toFloat()
@@ -756,14 +775,14 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                             sx + splashRadius, sy,
                             sx, sy + splashRadius * 0.5f,
                             sx - splashRadius, sy,
-                            24f, Color(0xFF7FFF00).copy(alpha = splashAlpha)
+                            24f, splashColorBase.copy(alpha = splashAlpha)
                         )
                     }
                 }
             }
             WeatherCondition.STORM -> {
                 val count = (280 * intensity).toInt()
-                val stormColor = Color(0xEE00E5FF) // Electric Cyan
+                val stormColor = applyPaletteFilter(Color(0xEE00E5FF), palette) // Electric Cyan
                 val speed = 750f
 
                 for (i in 0 until count) {
@@ -782,7 +801,8 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                 val flashCycle = sin(timeSec * 3.5f)
                 if (flashCycle > 0.94f && intensity > 0.2f) {
                     val flashAlpha = (((flashCycle - 0.94f) / 0.06f) * 0.35f * intensity.coerceAtMost(1f)).coerceIn(0.0f, 0.4f)
-                    addRect(0f, 0f, viewportWidth, viewportHeight, 28f, Color.White.copy(alpha = flashAlpha))
+                    val flashColor = applyPaletteFilter(Color.White.copy(alpha = flashAlpha), palette)
+                    addRect(0f, 0f, viewportWidth, viewportHeight, 28f, flashColor)
                 }
             }
             WeatherCondition.GLITCH_RAIN -> {
@@ -796,26 +816,28 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                     val currY = (startY + timeSec * speed) % (viewportHeight + 30f) - 15f
                     val currX = (startX + sin(timeSec * 10f + i) * 15f) % viewportWidth
 
-                    val glitchColor = when (i % 3) {
+                    val rawGlitchColor = when (i % 3) {
                         0 -> Color(0xFFFF007F) // Magenta
                         1 -> Color(0xFF00E5FF) // Neon Cyan
                         else -> Color(0xFFFFE500) // Electric Yellow
                     }
+                    val glitchColor = applyPaletteFilter(rawGlitchColor, palette)
 
                     addRect(currX, currY, 4f, 8f, 26f, glitchColor.copy(alpha = 0.8f))
                 }
 
                 // Horizontal CRT scanline glitch bands
                 val glitchBandCount = (3 * intensity).toInt()
+                val bandColor = applyPaletteFilter(Color(0x44FF0055), palette)
                 for (g in 0 until glitchBandCount) {
                     val bandY = ((timeSec * 150f + g * 180f) % viewportHeight)
                     val bandH = 3f + (g * 2f)
-                    addRect(0f, bandY, viewportWidth, bandH, 27f, Color(0x44FF0055))
+                    addRect(0f, bandY, viewportWidth, bandH, 27f, bandColor)
                 }
             }
             WeatherCondition.FOG -> {
                 // Neon Fog Volumetric Clouds drifting
-                val cloudCount = (14 * intensity).toInt()
+                val cloudCount = (10 * intensity).toInt()
                 for (c in 0 until cloudCount) {
                     val seed = c * 1543
                     val baseX = (seed % viewportWidth.toInt()).toFloat()
@@ -823,15 +845,17 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
 
                     val driftX = baseX + sin(timeSec * 0.4f + c.toFloat()) * 60f
                     val driftY = baseY + cos(timeSec * 0.3f + c.toFloat()) * 30f
-                    val radius = 120f + (c % 5) * 45f
+                    val radius = 100f + (c % 5) * 35f
 
-                    val fogColor = if (c % 2 == 0) Color(0x2200E5FF) else Color(0x1D9C27B0)
-                    addCirclePoly(driftX, driftY, 26f, radius, 12, fogColor)
+                    val rawFogColor = if (c % 2 == 0) Color(0x2200E5FF) else Color(0x1D9C27B0)
+                    val fogColor = applyPaletteFilter(rawFogColor, palette)
+                    addCirclePoly(driftX, driftY, 26f, radius, 8, fogColor)
                 }
 
                 // Screen-wide atmospheric fog shroud
                 val fogPulse = (0.20f + sin(timeSec * 0.8f) * 0.05f) * intensity.coerceAtMost(1f)
-                addRect(0f, 0f, viewportWidth, viewportHeight, 27f, Color(0xFF00E5FF).copy(alpha = fogPulse))
+                val shroudColor = applyPaletteFilter(Color(0xFF00E5FF).copy(alpha = fogPulse), palette)
+                addRect(0f, 0f, viewportWidth, viewportHeight, 27f, shroudColor)
             }
             WeatherCondition.ASH_SMOG -> {
                 // Ash Ember Tempest
@@ -844,25 +868,175 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
                     val currY = (startY - timeSec * 60f + viewportHeight) % viewportHeight
                     val currX = (startX + sin(timeSec * 2f + i.toFloat()) * 25f) % viewportWidth
 
-                    val emberColor = if (i % 2 == 0) Color(0xDDFF5500) else Color(0xCCFFBB00)
+                    val rawEmberColor = if (i % 2 == 0) Color(0xDDFF5500) else Color(0xCCFFBB00)
+                    val emberColor = applyPaletteFilter(rawEmberColor, palette)
                     addCirclePoly(currX, currY, 26f, 2.5f + (i % 3), 6, emberColor)
                 }
 
                 val ashAlpha = (0.15f * intensity).coerceIn(0f, 0.4f)
-                addRect(0f, 0f, viewportWidth, viewportHeight, 27f, Color(0x33331100).copy(alpha = ashAlpha))
+                val ashColor = applyPaletteFilter(Color(0x33331100).copy(alpha = ashAlpha), palette)
+                addRect(0f, 0f, viewportWidth, viewportHeight, 27f, ashColor)
+            }
+            WeatherCondition.DATA_STORM -> {
+                val count = (110 * intensity).toInt()
+                val speed = 320f
+                for (i in 0 until count) {
+                    val seed = i * 619
+                    val startX = (seed % viewportWidth.toInt()).toFloat()
+                    val startY = (seed * 23 % viewportHeight.toInt()).toFloat()
+
+                    val currY = (startY + timeSec * speed) % (viewportHeight + 30f) - 15f
+                    val currX = (startX + sin(timeSec * 8f + i) * 12f) % viewportWidth
+
+                    val rawDataColor = if (i % 2 == 0) Color(0xFF00E5FF) else Color(0xFF8B5CF6)
+                    val dataColor = applyPaletteFilter(rawDataColor, palette)
+
+                    addRect(currX, currY, 5f, 10f, 26f, dataColor.copy(alpha = 0.85f))
+                }
             }
             WeatherCondition.CLEAR -> {
                 // Heat shimmer / atmospheric dust motes
                 val moteCount = (20 * intensity).toInt()
+                val moteColor = applyPaletteFilter(Color.White.copy(alpha = 0.15f), palette)
                 for (m in 0 until moteCount) {
                     val seed = m * 431
                     val mx = (seed % viewportWidth.toInt()).toFloat() + sin(timeSec + m.toFloat()) * 10f
                     val my = (seed * 29 % viewportHeight.toInt()).toFloat() - (timeSec * 15f % viewportHeight)
                     val currY = (my + viewportHeight) % viewportHeight
-                    addCirclePoly(mx, currY, 25f, 1.5f, 4, Color.White.copy(alpha = 0.15f))
+                    addCirclePoly(mx, currY, 25f, 1.5f, 4, moteColor)
                 }
             }
         }
+    }
+
+    private val msxPaletteColors = arrayOf(
+        Color(0xFF000000), // 1: Black
+        Color(0xFF21C842), // 2: Medium Green (MSX Matrix Green)
+        Color(0xFF5CBD6C), // 3: Light Green
+        Color(0xFF5455ED), // 4: Dark Blue
+        Color(0xFF7D76FC), // 5: Light Blue
+        Color(0xFFD4524D), // 6: Dark Red
+        Color(0xFF42EBFA), // 7: Cyan
+        Color(0xFFFF5653), // 8: Medium Red
+        Color(0xFFFF7B7D), // 9: Light Red
+        Color(0xFFD6C34A), // 10: Dark Yellow / Gold (13th Floor Amber)
+        Color(0xFFE6CE80), // 11: Light Yellow
+        Color(0xFF21B03B), // 12: Dark Green
+        Color(0xFFC95BBA), // 13: Magenta
+        Color(0xFFCCCCCC), // 14: Gray
+        Color(0xFFFFFFFF)  // 15: White
+    )
+
+    private fun applyPaletteFilter(color: Color, palette: GbcPaletteMode): Color {
+        val alpha = color.alpha
+        if (alpha <= 0.01f) return color
+
+        return when (palette) {
+            GbcPaletteMode.MSX1_VDP -> {
+                // MSX1 VDP (TMS9918A) Hardware 16-Color Euclidean Matching
+                val r = color.red
+                val g = color.green
+                val b = color.blue
+                var minDistanceSq = Float.MAX_VALUE
+                var closestColor = msxPaletteColors[0]
+
+                for (pColor in msxPaletteColors) {
+                    val dr = r - pColor.red
+                    val dg = g - pColor.green
+                    val db = b - pColor.blue
+                    val distSq = dr * dr * 2.0f + dg * dg * 4.0f + db * db * 1.0f
+                    if (distSq < minDistanceSq) {
+                        minDistanceSq = distSq
+                        closestColor = pColor
+                    }
+                }
+                closestColor.copy(alpha = alpha)
+            }
+            GbcPaletteMode.MATRIX_GLITCH -> {
+                // High-Intensity Matrix Green Phosphor Spectrum
+                val lum = (color.red * 0.299f + color.green * 0.587f + color.blue * 0.114f).coerceIn(0f, 1f)
+                val mapped = when {
+                    lum < 0.15f -> blendColors(Color(0xFF030A05), Color(0xFF00220C), lum / 0.15f)
+                    lum < 0.45f -> blendColors(Color(0xFF00220C), Color(0xFF008033), (lum - 0.15f) / 0.30f)
+                    lum < 0.75f -> blendColors(Color(0xFF008033), Color(0xFF00FF66), (lum - 0.45f) / 0.30f)
+                    else -> blendColors(Color(0xFF00FF66), Color(0xFFD0FFDF), (lum - 0.75f) / 0.25f)
+                }
+                mapped.copy(alpha = alpha)
+            }
+            GbcPaletteMode.THIRTEENTH_FLOOR -> {
+                // 13th Floor Virtual Reality Simulation Spectrum (Gold Amber / VR Cyan / Crimson)
+                val lum = (color.red * 0.299f + color.green * 0.587f + color.blue * 0.114f).coerceIn(0f, 1f)
+                val mapped = when {
+                    lum < 0.20f -> blendColors(Color(0xFF080810), Color(0xFF1B003A), lum / 0.20f)
+                    lum < 0.50f -> blendColors(Color(0xFF1B003A), Color(0xFFFF0055), (lum - 0.20f) / 0.30f)
+                    lum < 0.80f -> blendColors(Color(0xFFFF0055), Color(0xFFFFB000), (lum - 0.50f) / 0.30f)
+                    else -> blendColors(Color(0xFFFFB000), Color(0xFF00E5FF), (lum - 0.80f) / 0.20f)
+                }
+                mapped.copy(alpha = alpha)
+            }
+            GbcPaletteMode.NEON_CYBER_VDP -> {
+                // Electric Cyber VDP (Magenta / Cyan / Laser Yellow)
+                val lum = (color.red * 0.299f + color.green * 0.587f + color.blue * 0.114f).coerceIn(0f, 1f)
+                val mapped = when {
+                    lum < 0.20f -> blendColors(Color(0xFF0D001A), Color(0xFF4A0080), lum / 0.20f)
+                    lum < 0.55f -> blendColors(Color(0xFF4A0080), Color(0xFFFF007F), (lum - 0.20f) / 0.35f)
+                    lum < 0.82f -> blendColors(Color(0xFFFF007F), Color(0xFF00FFFF), (lum - 0.55f) / 0.27f)
+                    else -> blendColors(Color(0xFF00FFFF), Color(0xFFFFEE00), (lum - 0.82f) / 0.18f)
+                }
+                mapped.copy(alpha = alpha)
+            }
+        }
+    }
+
+    private fun blendColors(c1: Color, c2: Color, ratio: Float): Color {
+        val r = ratio.coerceIn(0f, 1f)
+        return Color(
+            red = c1.red + (c2.red - c1.red) * r,
+            green = c1.green + (c2.green - c1.green) * r,
+            blue = c1.blue + (c2.blue - c1.blue) * r,
+            alpha = c1.alpha + (c2.alpha - c1.alpha) * r
+        )
+    }
+
+    private fun renderGbcBezelOverlay(palette: GbcPaletteMode) {
+        if (!showGbcBezel) return
+
+        shader.use()
+        shader.setOrthoMatrix(camera.projectionMatrix)
+        lineVertexCount = 0
+
+        val bezelThickness = 14f
+        val frameColor = applyPaletteFilter(Color(0xFF14141E), palette)
+        val innerBorderColor = palette.mid
+        val ledPowerColor = applyPaletteFilter(Color(0xFF00FF66), palette)
+
+        // Top Frame
+        addRect(0f, 0f, viewportWidth, bezelThickness, 35f, frameColor)
+        // Bottom Frame
+        addRect(0f, viewportHeight - bezelThickness, viewportWidth, bezelThickness, 35f, frameColor)
+        // Left Frame
+        addRect(0f, bezelThickness, bezelThickness, viewportHeight - bezelThickness * 2f, 35f, frameColor)
+        // Right Frame
+        addRect(viewportWidth - bezelThickness, bezelThickness, bezelThickness, viewportHeight - bezelThickness * 2f, 35f, frameColor)
+
+        // Inner Screen Border Lines
+        pushLineVertex(bezelThickness, bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+        pushLineVertex(viewportWidth - bezelThickness, bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+
+        pushLineVertex(viewportWidth - bezelThickness, bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+        pushLineVertex(viewportWidth - bezelThickness, viewportHeight - bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+
+        pushLineVertex(viewportWidth - bezelThickness, viewportHeight - bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+        pushLineVertex(bezelThickness, viewportHeight - bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+
+        pushLineVertex(bezelThickness, viewportHeight - bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+        pushLineVertex(bezelThickness, bezelThickness, 36f, innerBorderColor.red, innerBorderColor.green, innerBorderColor.blue, 0.8f)
+
+        // Power LED Indicator Dot on Top Left Frame
+        addCirclePoly(bezelThickness * 0.5f, bezelThickness * 0.5f, 37f, 3f, 8, ledPowerColor)
+
+        drawTriangleBatch()
+        drawLineBatch()
     }
 
     private fun multiplyColor(color: Color, factor: Float): Color {

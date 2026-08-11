@@ -19,7 +19,7 @@ enum class RoomType {
 }
 
 enum class LootType {
-    CREDITS, MEDKIT, SHIELD_CELL, WEAPON_MOD, KEYCARD, TERMINAL, COMPUTER, CAMERA, DATA_STORE, HEALING_STATION
+    CREDITS, MEDKIT, SHIELD_CELL, WEAPON_MOD, KEYCARD, TERMINAL, COMPUTER, CAMERA, DATA_STORE, HEALING_STATION, TURRET
 }
 
 data class RoomData(
@@ -62,6 +62,7 @@ data class Enemy(
     val ap: Int = 6,
     val maxAp: Int = 6,
     val archetype: EnemyArchetype = EnemyArchetype.MELEE,
+    val stance: EnemyStance = EnemyStance.TACTICAL,
     val statusEffect: StatusEffect? = null,
     val statusTurns: Int = 0
 )

@@ -2,24 +2,33 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Pure High-Contrast Monochrome Palette
-val CyberBg = Color(0xFF0A0A0A)          // Obsidian Black
-val CyberSurface = Color(0xFF161616)     // Deep Charcoal
-val CyberPrimary = Color(0xFFFFFFFF)     // Crisp Pure White
-val CyberSecondary = Color(0xFFD4D4D4)   // Bright Silver
-val CyberTertiary = Color(0xFF8C8C8C)    // Slate Grey
-val CyberText = Color(0xFFF0F0F0)        // Off-White Terminal Text
-val CyberWarning = Color(0xFFA0A0A0)     // High-Vis Grey Warning
-val CyberGridBg = Color(0xFF121212)      // Deep Grid Background
-val CyberDarkMuted = Color(0xFF242424)   // Muted Charcoal Accent
+// Authentic MSX1 VDP (TMS9918A) 16-Color Hardware Palette
+val MsxTransparent = Color(0x00000000)
+val MsxBlack       = Color(0xFF000000)
+val MsxMediumGreen = Color(0xFF21C842) // Matrix Green
+val MsxLightGreen  = Color(0xFF5CBD6C)
+val MsxDarkBlue    = Color(0xFF5455ED)
+val MsxLightBlue   = Color(0xFF7D76FC)
+val MsxDarkRed     = Color(0xFFD4524D)
+val MsxCyan        = Color(0xFF42EBFA) // Cyber Matrix Cyan
+val MsxMediumRed   = Color(0xFFFF5653) // Neon Glitch Red
+val MsxLightRed    = Color(0xFFFF7B7D)
+val MsxDarkYellow  = Color(0xFFD6C34A) // 13th Floor Gold Amber
+val MsxLightYellow = Color(0xFFE6CE80)
+val MsxDarkGreen   = Color(0xFF21B03B)
+val MsxMagenta     = Color(0xFFC95BBA) // Cyber Neon Magenta
+val MsxGray        = Color(0xFFCCCCCC)
+val MsxWhite       = Color(0xFFFFFFFF) // Phosphor Pure White
 
-// Monochrome Gradients & Filters Helper Palette
-val MonoPureWhite = Color(0xFFFFFFFF)
-val MonoOffWhite = Color(0xFFE8E8E8)
-val MonoLightGrey = Color(0xFFC0C0C0)
-val MonoMidGrey = Color(0xFF808080)
-val MonoDarkGrey = Color(0xFF404040)
-val MonoCharcoal = Color(0xFF202020)
-val MonoDeepBlack = Color(0xFF050505)
-val MonoPureBlack = Color(0xFF000000)
+// Matrix & 13th Floor Cyberpunk Color Palette Tokens
+val CyberBg        = Color(0xFF030A05) // Matrix Obsidian Emerald Black
+val CyberSurface   = Color(0xFF0A1F13) // Dark Matrix Terminal Surface
+val CyberPrimary   = Color(0xFF00FF66) // High-Intensity Matrix Green
+val CyberSecondary = Color(0xFF00E5FF) // 13th Floor VR Cyan
+val CyberTertiary  = Color(0xFFFFB000) // 13th Floor Simulation Gold Amber
+val CyberAccent    = Color(0xFFFF0055) // Cyber Crimson Glitch
+val CyberText      = Color(0xFFD0FFDF) // Phosphor Green Terminal Text
+val CyberWarning   = Color(0xFFFF3366) // Laser Danger Red
+val CyberGridBg    = Color(0xFF05140B) // Matrix VDP Cyber Grid
+val CyberDarkMuted = Color(0xFF0F301C) // Deep Emerald Muted Tone
 

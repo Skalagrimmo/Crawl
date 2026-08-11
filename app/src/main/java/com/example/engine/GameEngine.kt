@@ -28,10 +28,10 @@ object GameEngine {
             weatherCondition = weatherCondition
         )
 
-        val result = if (zone == ZoneType.CITY) {
-            bspGenerator.generateCity(params)
-        } else {
-            bspGenerator.generateBuilding(params)
+        val result = when (zone) {
+            ZoneType.CITY -> bspGenerator.generateCity(params)
+            ZoneType.COLLECTORS -> bspGenerator.generateCollectors(params)
+            else -> bspGenerator.generateBuilding(params)
         }
 
         // Explored array starting with player's visible range around starting position
@@ -175,6 +175,7 @@ object GameEngine {
                             LootType.CAMERA -> "👁"
                             LootType.DATA_STORE -> "🗄"
                             LootType.HEALING_STATION -> "🩹"
+                            LootType.TURRET -> "📡"
                         }
                         sb.append("$char ")
                     }

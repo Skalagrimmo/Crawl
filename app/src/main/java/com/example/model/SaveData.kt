@@ -81,5 +81,6 @@ data class GameSaveState(
     val metadata: SaveSlotMetadata,
     val playerStats: PlayerStats,
     val worldStateData: WorldSaveData,
-    val weatherState: WeatherState
+    val weatherState: WeatherState,
+    val serializedQuestData: String = ""
 )

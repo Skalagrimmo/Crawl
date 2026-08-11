@@ -41,50 +41,52 @@ class DungeonGridMap(val width: Int, val height: Int) {
         }
     }
 
+    fun updateFromWorldState(worldState: WorldState) {
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val isWall = y in worldState.walls.indices && x in worldState.walls[y].indices && worldState.walls[y][x]
+                val isRoad = y in worldState.roadTiles.indices && x in worldState.roadTiles[y].indices && worldState.roadTiles[y][x]
+                val isWater = y in worldState.waterTiles.indices && x in worldState.waterTiles[y].indices && worldState.waterTiles[y][x]
+                val isExplored = worldState.isExplored(x, y)
+
+                val room = worldState.rooms.firstOrNull { it.contains(x, y) }
+                val surface = worldState.surfaces[Pair(x, y)]?.type ?: SurfaceType.NONE
+                val door = worldState.doors[Pair(x, y)]
+                val loot = worldState.loot[Pair(x, y)]
+                val isExit = x == worldState.exitPosition.first && y == worldState.exitPosition.second
+
+                val tileType = when {
+                    isWall -> GridTileType.WALL
+                    isExit -> GridTileType.EXIT_STAIRS
+                    door != null -> if (door.isOpen) GridTileType.DOOR_OPEN else GridTileType.DOOR_CLOSED
+                    loot != null -> GridTileType.LOOT_CHEST
+                    surface == SurfaceType.FIRE -> GridTileType.FIRE_HAZARD
+                    surface == SurfaceType.POISON -> GridTileType.POISON_HAZARD
+                    surface == SurfaceType.ELECTRIFIED_WATER -> GridTileType.ELECTRIFIED_HAZARD
+                    surface == SurfaceType.OIL -> GridTileType.OIL_HAZARD
+                    isWater -> GridTileType.WATER
+                    isRoad -> GridTileType.ROAD
+                    room != null -> GridTileType.ROOM_FLOOR
+                    else -> GridTileType.CORRIDOR_FLOOR
+                }
+
+                tiles[y][x] = DungeonTile(
+                    x = x,
+                    y = y,
+                    type = tileType,
+                    roomType = room?.type,
+                    surfaceType = surface,
+                    isWall = isWall,
+                    isExplored = isExplored
+                )
+            }
+        }
+    }
+
     companion object {
         fun fromWorldState(worldState: WorldState): DungeonGridMap {
             val gridMap = DungeonGridMap(worldState.width, worldState.height)
-
-            for (y in 0 until worldState.height) {
-                for (x in 0 until worldState.width) {
-                    val isWall = y in worldState.walls.indices && x in worldState.walls[y].indices && worldState.walls[y][x]
-                    val isRoad = y in worldState.roadTiles.indices && x in worldState.roadTiles[y].indices && worldState.roadTiles[y][x]
-                    val isWater = y in worldState.waterTiles.indices && x in worldState.waterTiles[y].indices && worldState.waterTiles[y][x]
-                    val isExplored = worldState.isExplored(x, y)
-
-                    val room = worldState.rooms.firstOrNull { it.contains(x, y) }
-                    val surface = worldState.surfaces[Pair(x, y)]?.type ?: SurfaceType.NONE
-                    val door = worldState.doors[Pair(x, y)]
-                    val loot = worldState.loot[Pair(x, y)]
-                    val isExit = x == worldState.exitPosition.first && y == worldState.exitPosition.second
-
-                    val tileType = when {
-                        isWall -> GridTileType.WALL
-                        isExit -> GridTileType.EXIT_STAIRS
-                        door != null -> if (door.isOpen) GridTileType.DOOR_OPEN else GridTileType.DOOR_CLOSED
-                        loot != null -> GridTileType.LOOT_CHEST
-                        surface == SurfaceType.FIRE -> GridTileType.FIRE_HAZARD
-                        surface == SurfaceType.POISON -> GridTileType.POISON_HAZARD
-                        surface == SurfaceType.ELECTRIFIED_WATER -> GridTileType.ELECTRIFIED_HAZARD
-                        surface == SurfaceType.OIL -> GridTileType.OIL_HAZARD
-                        isWater -> GridTileType.WATER
-                        isRoad -> GridTileType.ROAD
-                        room != null -> GridTileType.ROOM_FLOOR
-                        else -> GridTileType.CORRIDOR_FLOOR
-                    }
-
-                    gridMap.tiles[y][x] = DungeonTile(
-                        x = x,
-                        y = y,
-                        type = tileType,
-                        roomType = room?.type,
-                        surfaceType = surface,
-                        isWall = isWall,
-                        isExplored = isExplored
-                    )
-                }
-            }
-
+            gridMap.updateFromWorldState(worldState)
             return gridMap
         }
     }

@@ -8,6 +8,17 @@ enum class EnemyArchetype {
     MELEE, RANGED, PYRO, TOXIC
 }
 
+enum class EnemyStance(
+    val displayName: String,
+    val description: String,
+    val colorHex: Long
+) {
+    AGGRESSIVE("AGGRESSIVE", "Offensive posture focusing on maximum strikes and execute moves", 0xFFFF3366),
+    DEFENSIVE("DEFENSIVE", "Guarded stance prioritizing shields, defense, and damage reduction", 0xFF33CCFF),
+    TACTICAL("TACTICAL", "Balanced stance adapting skills to distance and combat conditions", 0xFFFFCC00),
+    SURGE("SURGE / OVERCHARGE", "All-in burst stance triggered when target is critically wounded", 0xFFFF0055)
+}
+
 enum class StatusEffect {
     BURNING, POISONED, SHOCKED, STUNNED
 }
