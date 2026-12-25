@@ -32,6 +32,8 @@ class QuestSystem {
 
     fun getQuestState(): QuestLogState = _questState.value
 
+    fun reset() { _questState.value = createInitialQuestState() }
+
     fun restoreState(serializedJson: String?) {
         if (serializedJson.isNull_or_Empty_or_Blank()) return
         try {

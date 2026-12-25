@@ -3,6 +3,10 @@ package com.example.ui.gl
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -47,28 +51,30 @@ fun CyberGlesMapCanvas(
         focusRequester.requestFocus()
     }
 
-    LaunchedEffect(worldState, weatherState, playerStats, lightMap, gbcPalette, is3xFovMode, showLcdMatrix, showGbcBezel, weatherIntensity) {
-        renderer.updateState(
-            worldState = worldState,
-            weatherState = weatherState,
-            playerStats = playerStats,
-            lightMap = lightMap,
-            gbcPalette = gbcPalette,
-            is3xFovMode = is3xFovMode,
-            showLcdMatrix = showLcdMatrix,
-            showGbcBezel = showGbcBezel,
-            weatherIntensity = weatherIntensity
-        )
+    val owner = LocalLifecycleOwner.current
+    val surface = remember(context, renderer) {
+        GLSurfaceView(context).apply {
+            setEGLContextClientVersion(3)
+            setRenderer(renderer)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        }
     }
-
-    AndroidView(
-        factory = { ctx ->
-            GLSurfaceView(ctx).apply {
-                setEGLContextClientVersion(3)
-                setRenderer(renderer)
-                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+    DisposableEffect(owner, surface) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> surface.onResume()
+                Lifecycle.Event.ON_PAUSE -> surface.onPause()
+                else -> Unit
             }
-        },
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            surface.onPause()
+        }
+    }
+    AndroidView(
+        factory = { surface },
         update = { glSurfaceView ->
             renderer.updateState(
                 worldState = worldState,

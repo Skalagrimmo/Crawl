@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.random.Random
 
@@ -115,13 +116,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val lightMap: StateFlow<Array<FloatArray>> = _lightMap.asStateFlow()
 
     private var lightJob: Job? = null
+    private var enemyTurnJob: Job? = null
 
     fun updateLightMapAsync() {
         lightJob?.cancel()
-        lightJob = viewModelScope.launch(Dispatchers.Default) {
-            val currentWorld = _worldState.value
-            val nvActive = _playerStats.value.isNightVisionActive
-            val calculated = lightingManager.computeLightMap(currentWorld, nvActive)
+        val currentWorld = _worldState.value
+        val nvActive = _playerStats.value.isNightVisionActive
+        lightJob = viewModelScope.launch {
+            val calculated = withContext(Dispatchers.Default) {
+                lightingManager.computeLightMap(currentWorld, nvActive)
+            }
             _lightMap.value = calculated
         }
     }
@@ -144,8 +148,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             updateLightMapAsync()
         }
 
+        _weatherState.value = weatherSystem.currentState
         refreshSlotMetadata()
-        loadFloor(1)
         soundManager.startBgm()
     }
 
@@ -164,6 +168,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startNewGame() {
+        enemyTurnJob?.cancel()
+        questSystem.reset()
+        weatherSystem.restoreState(WeatherSystem.generateInitialWeather())
+        _weatherState.value = weatherSystem.currentState
         _playerStats.value = PlayerStats()
         _combatState.value = CombatState()
         _hackingState.value = HackingMinigameState()
@@ -196,6 +204,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun manualSaveToSlot(slotId: Int) {
+        if (_combatState.value.inCombat || _hackingState.value.active) {
+            log("SAVE_ERR // Finish the current encounter before saving.")
+            return
+        }
         val success = saveManager.saveGame(
             slotId = slotId,
             stats = _playerStats.value,
@@ -221,6 +233,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val worldData = saveData.worldStateData
         val w = worldData.width
         val h = worldData.height
+        if (w !in 1..128 || h !in 1..128 || worldData.wallsFlat.size != w * h ||
+            worldData.playerX !in 0 until w || worldData.playerY !in 0 until h ||
+            worldData.exitPositionX !in 0 until w || worldData.exitPositionY !in 0 until h) {
+            log("LOAD_ERR // Invalid map dimensions or coordinates.")
+            return
+        }
+        enemyTurnJob?.cancel()
 
         val wallsArr = Array(h) { y -> BooleanArray(w) { x -> worldData.wallsFlat.getOrElse(y * w + x) { false } } }
         val expArr = Array(h) { y -> BooleanArray(w) { x -> worldData.exploredFlat.getOrElse(y * w + x) { false } } }
@@ -249,6 +268,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ap = eData.ap,
                 maxAp = eData.maxAp,
                 archetype = archetypeEnum,
+                stance = runCatching { EnemyStance.valueOf(eData.stance) }.getOrDefault(EnemyStance.TACTICAL),
                 statusEffect = statusEnum,
                 statusTurns = eData.statusTurns
             )
@@ -280,12 +300,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             zone = zoneEnum,
             playerX = worldData.playerX,
             playerY = worldData.playerY,
+            playerDirection = Pair(worldData.playerDirectionX, worldData.playerDirectionY),
             width = w,
             height = h,
             exitPosition = Pair(worldData.exitPositionX, worldData.exitPositionY),
             walls = wallsArr,
             roadTiles = roadArr,
             waterTiles = waterArr,
+            rooms = worldData.rooms,
             enemies = restoredEnemies,
             loot = worldData.lootList.associate { Pair(it.x, it.y) to try { LootType.valueOf(it.lootType) } catch(e: Exception) { LootType.CREDITS } },
             doors = restoredDoors,
@@ -294,9 +316,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         _playerStats.value = saveData.playerStats
+        weatherSystem.restoreState(saveData.weatherState)
         _weatherState.value = saveData.weatherState
         _worldState.value = restoredWorld
+        questSystem.reset()
         questSystem.restoreState(saveData.serializedQuestData)
+        floorCache.clear()
 
         // Store in cache
         floorCache[worldData.currentFloor] = FloorData(
@@ -309,6 +334,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             walls = wallsArr,
             roadTiles = roadArr,
             waterTiles = waterArr,
+            rooms = worldData.rooms,
             enemies = restoredWorld.enemies,
             loot = restoredWorld.loot,
             doors = restoredWorld.doors,
@@ -334,6 +360,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun returnToMainMenu() {
+        enemyTurnJob?.cancel()
         _gameScreenState.value = GameScreenState.MAIN_MENU
         _saveOverlayMode.value = SaveOverlayMode.NONE
         _combatState.value = CombatState()
@@ -352,53 +379,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Lazy Floor Loading Implementation ---
     fun loadFloor(floorNumber: Int) {
-        val cached = floorCache[floorNumber]
-        if (cached != null) {
-            log("CACHE_LOAD // Retrieving Sector F-$floorNumber data from local core.")
-            _worldState.update {
-                WorldState(
-                    currentFloor = cached.floorNumber,
-                    zone = cached.zone,
-                    playerX = cached.playerStart.first,
-                    playerY = cached.playerStart.second,
-                    exitPosition = cached.exitPosition,
-                    walls = cached.walls,
-                    enemies = cached.enemies,
-                    loot = cached.loot,
-                    doors = cached.doors,
-                    explored = cached.explored,
-                    width = cached.width,
-                    height = cached.height,
-                    surfaces = cached.surfaces
-                )
-            }
-        } else {
-            log("SECTOR_GEN // Mapping unknown layer F-$floorNumber procedurally [Weather: ${_weatherState.value.condition.displayName}]...")
-            val generated = GameEngine.generateFloor(floorNumber, _weatherState.value.condition)
-            floorCache[floorNumber] = generated
-            _worldState.update {
-                WorldState(
-                    currentFloor = generated.floorNumber,
-                    zone = generated.zone,
-                    playerX = generated.playerStart.first,
-                    playerY = generated.playerStart.second,
-                    exitPosition = generated.exitPosition,
-                    walls = generated.walls,
-                    enemies = generated.enemies,
-                    loot = generated.loot,
-                    doors = generated.doors,
-                    explored = generated.explored,
-                    width = generated.width,
-                    height = generated.height,
-                    surfaces = generated.surfaces
-                )
-            }
+        enemyTurnJob?.cancel()
+        val floor = floorCache.getOrPut(floorNumber) {
+            log("SECTOR_GEN // Mapping layer F-$floorNumber...")
+            GameEngine.generateFloor(floorNumber, _weatherState.value.condition)
         }
-        
-        // Refresh weather description for the new zone
+        _worldState.value = floor.toWorldState()
         updateWeatherDescription()
         updateLightMapAsync()
-        questSystem.onFloorCleared(floorNumber, _worldState.value.zone.name)
     }
 
     // Saves current active world state into our private floor cache
@@ -411,13 +399,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 enemies = state.enemies,
                 loot = state.loot,
                 doors = state.doors,
-                explored = state.explored
+                explored = state.explored,
+                surfaces = state.surfaces
             )
         }
     }
 
     // --- Turn-Based Movement & Exploring Grid ---
     fun movePlayer(dx: Int, dy: Int) {
+        if (_gameScreenState.value != GameScreenState.IN_GAME || dx !in -1..1 || dy !in -1..1 || (dx == 0 && dy == 0)) return
         // If in combat, hacking, shop, or augmentation screen, freeze movement
         if (_combatState.value.inCombat || _hackingState.value.active || _shopActive.value || _augmentationActive.value) return
 
@@ -437,6 +427,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        if (dx != 0 && dy != 0 && (!state.isPassable(state.playerX + dx, state.playerY) || !state.isPassable(state.playerX, state.playerY + dy))) return
         // Door interaction & transition check
         if (state.doors.containsKey(targetCoord)) {
             val door = state.doors[targetCoord]!!
@@ -445,6 +436,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (door.transitionFloor != null) {
                 val targetFloor = door.transitionFloor
                 log("SEAMLESS_TRANSITION // Crossing threshold into Sector F-$targetFloor...")
+                questSystem.onFloorCleared(state.currentFloor, state.zone.name)
                 cacheCurrentFloorState()
                 loadFloor(targetFloor)
                 return
@@ -475,19 +467,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Perform Movement: Mutate explored in-place without copying 2D array
-        GameEngine.revealArea(targetX, targetY, state.explored, state.width, state.height)
+        state.enemies[targetCoord]?.let { startCombat(it); return }
+        val explored = Array(state.height) { state.explored[it].clone() }
+        GameEngine.revealArea(targetX, targetY, explored, state.width, state.height)
         soundManager.playSound(SoundType.FOOTSTEP)
         _worldState.update {
             it.copy(
                 playerX = targetX,
-                playerY = targetY
+                playerY = targetY,
+                explored = explored
             )
         }
         updateLightMapAsync()
 
         // Check Weather effects in the City region
-        applyTurnWeatherEffects()
+        if (applyTurnWeatherEffects()) return
 
         // Interaction checks on the new tile
         val finalCoord = Pair(targetX, targetY)
@@ -545,7 +539,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun applyTurnWeatherEffects() {
+    private fun applyTurnWeatherEffects(): Boolean {
         val ws = _weatherState.value
         val cond = ws.condition
         val zone = _worldState.value.zone
@@ -570,7 +564,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 log("ATMOSPHERIC_DOT // ${cond.displayName} corrosive atmospheric feedback siphoned $dot HP/Shield units!")
             }
-            checkPlayerDeath()
+            if (checkPlayerDeath()) return true
         }
 
         // 2. Neon Fog / Dense Smog Accuracy Warning
@@ -597,19 +591,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(shield = currentShield, hp = currentHp)
                 }
                 log("STORM_HIT // High intensity electromagnetic static struck your systems! Suffered 8 HP/Shield damage.")
-                checkPlayerDeath()
+                if (checkPlayerDeath()) return true
             }
         }
+        return false
     }
 
     // --- Loot & Object Collection ---
     private fun collectLoot(lootType: LootType, coord: Pair<Int, Int>) {
         soundManager.playSound(SoundType.ITEM_LOOT)
-        questSystem.onLootCollected()
+        if (lootType != LootType.TURRET) questSystem.onLootCollected()
 
         _worldState.update {
             val mutableLoot = it.loot.toMutableMap()
-            mutableLoot.remove(coord)
+            if (lootType != LootType.TURRET) mutableLoot.remove(coord)
             it.copy(loot = mutableLoot)
         }
 
@@ -676,8 +671,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val floorNum = _worldState.value.currentFloor
         BestiaryManager.recordEncounter(initialEnemy, floorNum)
         _worldState.value.enemies.values.forEach { e ->
-            val dist = maxOf(Math.abs(e.position.first - _worldState.value.playerX), Math.abs(e.position.second - _worldState.value.playerY))
-            if (dist <= 24 && e.hp > 0) {
+            if (e.id in newState.turnQueue && e.hp > 0) {
                 BestiaryManager.recordEncounter(e, floorNum)
             }
         }
@@ -710,7 +704,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeSelectedSkillOnTarget(targetX: Int, targetY: Int, overrideSkill: CombatSkill? = null) {
         val cs = _combatState.value
-        if (!cs.inCombat || cs.turn != CombatTurn.PLAYER) return
+        if (_gameScreenState.value != GameScreenState.IN_GAME || !cs.inCombat || cs.turn != CombatTurn.PLAYER) return
 
         val skill = overrideSkill ?: cs.selectedSkill
         val apCost = skill.apCost
@@ -723,6 +717,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val px = world.playerX
         val py = world.playerY
         val dist = maxOf(Math.abs(targetX - px), Math.abs(targetY - py))
+        if (skill != CombatSkill.SHIELD_REPAIR && !world.canSee(Pair(px, py), Pair(targetX, targetY))) {
+            log("TARGET_ERR // Target blocked or outside map.")
+            return
+        }
 
         if (skill.range > 0 && dist > skill.range) {
             log("RANGE_ERR // Target ($targetX, $targetY) out of range for ${skill.displayName} (Max ${skill.range} tiles).")
@@ -735,7 +733,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mutableEnemies = world.enemies.toMutableMap()
         val mutableSurfaces = world.surfaces.toMutableMap()
         val targetPos = Pair(targetX, targetY)
-        val enemyAtTarget = mutableEnemies[targetPos] ?: cs.activeEnemy
+        val enemyAtTarget = mutableEnemies[targetPos]
 
         actionLog.add("EXECUTE // ${skill.displayName} discharged on ($targetX, $targetY). [-${apCost} AP]")
 
@@ -746,9 +744,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _combatState.update {
                 it.copy(
                     playerAp = newPlayerAp,
-                    logs = it.logs + actionLog
+                    logs = (it.logs + actionLog).takeLast(60)
                 )
             }
+            if (newPlayerAp <= 0) endPlayerTurn()
             return
         }
 
@@ -823,7 +822,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             CombatSkill.TELEPORT -> {
                 soundManager.playSound(SoundType.TERMINAL_CLICK)
                 if (!world.walls[targetY][targetX] && !mutableEnemies.containsKey(targetPos)) {
-                    _worldState.update { it.copy(playerX = targetX, playerY = targetY) }
+                    val explored = Array(world.height) { world.explored[it].clone() }
+                    GameEngine.revealArea(targetX, targetY, explored, world.width, world.height)
+                    _worldState.update { it.copy(playerX = targetX, playerY = targetY, explored = explored) }
+                    updateLightMapAsync()
                     actionLog.add("TELEPORT // Blink re-positioned chassis to ($targetX, $targetY).")
                 } else {
                     actionLog.add("TELEPORT_ERR // Target cell occupied or obstructed.")
@@ -844,11 +846,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        if (checkPlayerDeath()) return
         // Update combat state
         _combatState.update {
             it.copy(
                 playerAp = newPlayerAp,
-                logs = it.logs + actionLog
+                logs = (it.logs + actionLog).takeLast(60)
             )
         }
 
@@ -858,12 +861,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        refreshCombatTarget()
         if (newPlayerAp <= 0) {
             endPlayerTurn()
         }
     }
 
     fun movePlayerTacticalInCombat(dx: Int, dy: Int) {
+        if (_gameScreenState.value != GameScreenState.IN_GAME || dx !in -1..1 || dy !in -1..1 || (dx == 0 && dy == 0)) return
         val cs = _combatState.value
         if (!cs.inCombat || cs.turn != CombatTurn.PLAYER) return
 
@@ -872,7 +877,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val ny = world.playerY + dy
         val targetPos = Pair(nx, ny)
 
-        if (nx !in 0 until world.width || ny !in 0 until world.height || world.walls[ny][nx]) {
+        if (!world.isPassable(nx, ny) || (dx != 0 && dy != 0 && (!world.isPassable(world.playerX + dx, world.playerY) || !world.isPassable(world.playerX, world.playerY + dy)))) {
             return
         }
         if (world.enemies.containsKey(targetPos)) {
@@ -890,7 +895,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val actionLog = mutableListOf<String>()
         soundManager.playSound(SoundType.FOOTSTEP)
-        _worldState.update { it.copy(playerX = nx, playerY = ny, playerDirection = Pair(dx, dy)) }
+        val explored = Array(world.height) { world.explored[it].clone() }
+        GameEngine.revealArea(nx, ny, explored, world.width, world.height)
+        _worldState.update { it.copy(playerX = nx, playerY = ny, playerDirection = Pair(dx, dy), explored = explored) }
+        updateLightMapAsync()
         val newAp = cs.playerAp - apCost
         actionLog.add("STEP // Moved to ($nx, $ny). [-$apCost AP]")
 
@@ -917,6 +925,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        if (checkPlayerDeath()) return
         if (newAp <= 0) {
             endPlayerTurn()
         }
@@ -924,7 +933,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun endPlayerTurn() {
         val cs = _combatState.value
-        if (!cs.inCombat) return
+        if (_gameScreenState.value != GameScreenState.IN_GAME || !cs.inCombat || cs.turn != CombatTurn.PLAYER) return
 
         log("TURN_END // Player turn completed. Passing initiative...")
         _combatState.update {
@@ -937,17 +946,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeEnemyTurnQueue() {
-        viewModelScope.launch(Dispatchers.Default) {
-            val result = turnManager.processEnemyTurns(
-                combatState = _combatState.value,
-                worldState = _worldState.value,
-                playerStats = _playerStats.value,
-                applyDamageToPlayer = { dmg, logs -> applyDamageToPlayer(dmg, logs) }
-            )
+        val combat = _combatState.value
+        val world = _worldState.value
+        val stats = _playerStats.value
+        enemyTurnJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                turnManager.processEnemyTurns(combat, world, stats)
+            }
+            if (!_combatState.value.inCombat || _combatState.value.turn != CombatTurn.ENEMY) return@launch
             _worldState.value = result.updatedWorldState
+            if (result.updatedPlayerStats.hp < stats.hp || result.updatedPlayerStats.shield < stats.shield) {
+                soundManager.playSound(if (stats.shield > 0) SoundType.SHIELD_BLOCK else SoundType.COMBAT_HIT)
+            }
+            _playerStats.value = result.updatedPlayerStats
             _combatState.value = result.updatedCombatState
-            checkPlayerDeath()
+            if (!checkPlayerDeath()) {
+                refreshCombatTarget()
+                updateLightMapAsync()
+            }
         }
+    }
+
+    private fun refreshCombatTarget() {
+        val cs = _combatState.value
+        if (!cs.inCombat) return
+        val enemies = _worldState.value.enemies
+        val target = cs.selectedTargetPos?.let { enemies[it] }
+            ?: enemies.values.firstOrNull { it.id == cs.activeEnemyId }
+            ?: enemies.values.firstOrNull { it.id in cs.turnQueue }
+        _combatState.update { it.copy(activeEnemy = target, activeEnemyId = target?.id, selectedTargetPos = target?.position) }
     }
 
     private fun getStepTowards(
@@ -958,11 +985,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyDamageToEnemy(
-        enemy: Enemy,
+        target: Enemy,
         dmg: Int,
         mutableEnemies: MutableMap<Pair<Int, Int>, Enemy>,
         actionLog: MutableList<String>
     ) {
+        val enemy = mutableEnemies[target.position]?.takeIf { it.id == target.id && it.hp > 0 } ?: return
         soundManager.playSound(SoundType.COMBAT_HIT)
         var shd = enemy.shield
         var hp = enemy.hp
@@ -1024,7 +1052,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return turnManager.areAllEnemiesDefeated(turnQueue, enemies)
     }
 
-    private fun checkPlayerDeath() {
+    private fun checkPlayerDeath(): Boolean {
         val stats = _playerStats.value
         if (stats.hp <= 0) {
             log("SYS_FAIL // Structural integrity failed. Initiating neural memory clone procedure...")
@@ -1044,8 +1072,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _hackingState.update { HackingMinigameState(active = false) }
             _shopActive.update { false }
             _augmentationActive.update { false }
+            cacheCurrentFloorState()
             loadFloor(1)
+            val world = _worldState.value
+            val safe = (0 until world.height).asSequence().flatMap { y -> (0 until world.width).asSequence().map { x -> Pair(x, y) } }
+                .filter { world.isPassable(it.first, it.second) && it !in world.enemies && it !in world.surfaces && it !in world.doors }
+                .minByOrNull { p -> kotlin.math.abs(p.first - world.playerX) + kotlin.math.abs(p.second - world.playerY) + (if (world.enemies.keys.any { kotlin.math.abs(it.first-p.first) + kotlin.math.abs(it.second-p.second) < 5 }) 1000 else 0) }
+            if (safe != null) {
+                val explored = Array(world.height) { world.explored[it].clone() }
+                GameEngine.revealArea(safe.first, safe.second, explored, world.width, world.height)
+                _worldState.value = world.copy(playerX = safe.first, playerY = safe.second, explored = explored)
+                updateLightMapAsync()
+            }
+            return true
         }
+        return false
     }
 
     // --- Interactive Hacking Breach Protocol & Pattern Matching Minigame ---
@@ -1062,8 +1103,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val matrix = List(4) { List(4) { codePool.random() } }
 
         val r0Col = Random.nextInt(4)
-        val c0Row = Random.nextInt(4)
-        val r1Col = Random.nextInt(4)
+        val c0Row = Random.nextInt(1, 4)
+        val r1Col = (r0Col + Random.nextInt(1, 4)) % 4
 
         val code1 = matrix[0][r0Col]
         val code2 = matrix[c0Row][r0Col]
@@ -1366,6 +1407,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Inventory Consumables ---
     fun useMedkit() {
+        if (_gameScreenState.value != GameScreenState.IN_GAME || _combatState.value.turn == CombatTurn.ENEMY) return
         val stats = _playerStats.value
         if (stats.medkits <= 0) {
             log("USE_ERR // No Nanosuture Medkits in deck slots.")
@@ -1394,6 +1436,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun useShieldCell() {
+        if (_gameScreenState.value != GameScreenState.IN_GAME || _combatState.value.turn == CombatTurn.ENEMY) return
         val stats = _playerStats.value
         if (stats.shieldCells <= 0) {
             log("USE_ERR // No Electro-Shield Cells in inventory.")
@@ -1500,10 +1543,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // Transitioning Floors Manually / Lift Activation
     fun activateElevator() {
+        if (_gameScreenState.value != GameScreenState.IN_GAME || _combatState.value.inCombat || _hackingState.value.active || _shopActive.value || _augmentationActive.value) return
         val state = _worldState.value
         if (state.playerX == state.exitPosition.first && state.playerY == state.exitPosition.second) {
             val nextFloor = state.currentFloor + 1
             log("SEC_PASS // Accessing lift core... Ascending to Sector F-$nextFloor")
+            questSystem.onFloorCleared(state.currentFloor, state.zone.name)
             cacheCurrentFloorState()
             loadFloor(nextFloor)
         } else {

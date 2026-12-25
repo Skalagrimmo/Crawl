@@ -101,22 +101,41 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
         showGbcBezel: Boolean,
         weatherIntensity: Float = 1.0f
     ) {
-        this.worldState = worldState
-        this.weatherState = weatherState
-        this.playerStats = playerStats
-        this.lightMap = lightMap
-        this.gbcPalette = gbcPalette
-        this.is3xFovMode = is3xFovMode
-        this.showLcdMatrix = showLcdMatrix
-        this.showGbcBezel = showGbcBezel
-        this.weatherIntensity = weatherIntensity
+        pending = RenderInput(worldState, weatherState, playerStats, lightMap, gbcPalette, is3xFovMode, showLcdMatrix, showGbcBezel, weatherIntensity)
+    }
 
-        val currentGrid = this.dungeonGridMap
-        if (currentGrid == null || currentGrid.width != worldState.width || currentGrid.height != worldState.height) {
-            this.dungeonGridMap = DungeonGridMap.fromWorldState(worldState)
-        } else {
-            currentGrid.updateFromWorldState(worldState)
+    private data class RenderInput(
+        val world: WorldState, val weather: WeatherState, val stats: PlayerStats,
+        val lights: Array<FloatArray>, val palette: GbcPaletteMode,
+        val wide: Boolean, val lcd: Boolean, val bezel: Boolean, val intensity: Float
+    )
+    @Volatile private var pending: RenderInput? = null
+    private var applied: RenderInput? = null
+
+    private fun applyPendingState() {
+        val input = pending ?: return
+        if (input === applied) return
+        val previous = worldState
+        val world = input.world
+        val grid = dungeonGridMap
+        if (grid == null || grid.width != world.width || grid.height != world.height) {
+            dungeonGridMap = DungeonGridMap.fromWorldState(world)
+        } else if (previous == null || previous.walls !== world.walls || previous.roadTiles !== world.roadTiles ||
+            previous.waterTiles !== world.waterTiles || previous.rooms !== world.rooms || previous.doors !== world.doors ||
+            previous.loot !== world.loot || previous.surfaces !== world.surfaces || previous.explored !== world.explored ||
+            previous.exitPosition != world.exitPosition) {
+            grid.updateFromWorldState(world)
         }
+        worldState = world
+        weatherState = input.weather
+        playerStats = input.stats
+        lightMap = input.lights
+        gbcPalette = input.palette
+        is3xFovMode = input.wide
+        showLcdMatrix = input.lcd
+        showGbcBezel = input.bezel
+        weatherIntensity = input.intensity
+        applied = input
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -142,6 +161,7 @@ class CyberGLES3Renderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        applyPendingState()
         val palette = gbcPalette
         val bgClr = palette.bg
 

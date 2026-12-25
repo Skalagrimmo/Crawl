@@ -147,3 +147,38 @@ data class WorldState(
     fun isWater(x: Int, y: Int): Boolean = y in waterTiles.indices && x in waterTiles[y].indices && waterTiles[y][x]
 }
 
+
+fun FloorData.toWorldState(): WorldState = WorldState(
+    currentFloor = floorNumber, zone = zone, width = width, height = height,
+    playerX = playerStart.first, playerY = playerStart.second, exitPosition = exitPosition,
+    walls = walls, roadTiles = roadTiles, waterTiles = waterTiles, rooms = rooms,
+    enemies = enemies, loot = loot, doors = doors, explored = explored, surfaces = surfaces
+)
+
+fun WorldState.isPassable(x: Int, y: Int): Boolean {
+    if (x !in 0 until width || y !in 0 until height || isWall(x, y)) return false
+    val door = doors[Pair(x, y)]
+    return door == null || !door.isLocked || door.isOpen || door.isHacked
+}
+
+// Grid line of sight; blocked cells and diagonal gaps between walls stop attacks.
+fun WorldState.canSee(from: Pair<Int, Int>, to: Pair<Int, Int>): Boolean {
+    var (x, y) = from
+    val (tx, ty) = to
+    if (!isPassable(x, y) || !isPassable(tx, ty)) return false
+    val dx = kotlin.math.abs(tx - x)
+    val dy = -kotlin.math.abs(ty - y)
+    val sx = if (x < tx) 1 else -1
+    val sy = if (y < ty) 1 else -1
+    var err = dx + dy
+    while (x != tx || y != ty) {
+        val oldX = x
+        val oldY = y
+        val twice = 2 * err
+        if (twice >= dy) { err += dy; x += sx }
+        if (twice <= dx) { err += dx; y += sy }
+        if (!isPassable(x, y)) return false
+        if (oldX != x && oldY != y && !isPassable(oldX, y) && !isPassable(x, oldY)) return false
+    }
+    return true
+}
