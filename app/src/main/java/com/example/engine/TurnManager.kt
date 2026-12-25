@@ -30,6 +30,7 @@ class TurnManager {
     data class TurnStepResult(
         val updatedCombatState: CombatState,
         val updatedWorldState: WorldState,
+        val updatedPlayerStats: PlayerStats,
         val logs: List<String>,
         val combatEnded: Boolean = false
     )
@@ -40,7 +41,7 @@ class TurnManager {
     fun startCombat(
         worldState: WorldState,
         initialEnemy: Enemy,
-        tacticalRadius: Int = 24
+        tacticalRadius: Int = 8
     ): CombatState {
         val px = worldState.playerX
         val py = worldState.playerY
@@ -48,7 +49,7 @@ class TurnManager {
         // Find active hostiles within tactical grid distance
         val nearbyEnemies = worldState.enemies.values.filter { e ->
             val dist = maxOf(abs(e.position.first - px), abs(e.position.second - py))
-            dist <= tacticalRadius && e.hp > 0
+            e.hp > 0 && (e.id == initialEnemy.id || (dist <= tacticalRadius && worldState.canSee(Pair(px, py), e.position)))
         }
 
         val turnQueue = mutableListOf<String>()
@@ -140,7 +141,7 @@ class TurnManager {
         val dy = (ty - ey).coerceIn(-1, 1)
 
         val primaryTarget = Pair(ex + dx, ey + dy)
-        if (isValidStep(primaryTarget, world, enemies)) {
+        if (isValidStep(primaryTarget, world, enemies) && (dx == 0 || dy == 0 || (world.isPassable(ex + dx, ey) && world.isPassable(ex, ey + dy)))) {
             return primaryTarget
         }
 
@@ -165,7 +166,7 @@ class TurnManager {
     ): Boolean {
         val (x, y) = pos
         if (x !in 0 until world.width || y !in 0 until world.height) return false
-        if (world.walls[y][x]) return false
+        if (!world.isPassable(x, y)) return false
         if (enemies.containsKey(pos)) return false
         if (x == world.playerX && y == world.playerY) return false
         return true
@@ -177,16 +178,24 @@ class TurnManager {
     fun processEnemyTurns(
         combatState: CombatState,
         worldState: WorldState,
-        playerStats: PlayerStats,
-        applyDamageToPlayer: (Int, MutableList<String>) -> Unit
+        playerStats: PlayerStats
     ): TurnStepResult {
         val mutableEnemies = worldState.enemies.toMutableMap()
         val mutableSurfaces = worldState.surfaces.toMutableMap()
         val currentPx = worldState.playerX
         val currentPy = worldState.playerY
         val enemyLogs = mutableListOf<String>()
+        var currentPlayer = playerStats
+        fun applyDamageToPlayer(dmg: Int, logs: MutableList<String>) {
+            val absorbed = minOf(currentPlayer.shield, dmg)
+            val harm = dmg - absorbed
+            currentPlayer = currentPlayer.copy(shield = currentPlayer.shield - absorbed, hp = maxOf(0, currentPlayer.hp - harm))
+            if (absorbed > 0) logs.add("SHIELD_ABSORB // Shield took $absorbed damage.")
+            if (harm > 0) logs.add("HULL_DAMAGE // Suffered $harm HP damage.")
+        }
 
         for (enemyId in combatState.turnQueue) {
+            if (currentPlayer.hp <= 0) break
             if (enemyId == "PLAYER") continue
 
             val enemy = mutableEnemies.values.find { it.id == enemyId } ?: continue
@@ -199,17 +208,19 @@ class TurnManager {
             // Handle stunned status effect
             if (enemy.statusEffect == StatusEffect.STUNNED) {
                 enemyLogs.add("STUN // ${enemy.name} is stunned and skips turn!")
+                mutableEnemies[enemy.position] = enemy.copy(statusTurns = maxOf(0, enemy.statusTurns - 1), statusEffect = if (enemy.statusTurns <= 1) null else enemy.statusEffect)
                 continue
             }
 
             enemyLogs.add("HOSTILE // ${enemy.name} (${enemy.archetype}) taking turn... [AP: $eAp]")
 
-            while (eAp > 0 && playerStats.hp > 0) {
+            while (eAp > 0 && currentPlayer.hp > 0) {
                 val dist = maxOf(abs(ex - currentPx), abs(ey - currentPy))
+                val visible = worldState.canSee(Pair(ex, ey), Pair(currentPx, currentPy))
 
                 when (enemy.archetype) {
                     EnemyArchetype.PYRO -> {
-                        if (dist <= 4 && eAp >= 3) {
+                        if (dist <= 4 && eAp >= 3 && visible) {
                             enemyLogs.add("FIREBALL // ${enemy.name} launched Fireball at player!")
                             for (dx in -1..1) {
                                 for (dy in -1..1) {
@@ -237,7 +248,7 @@ class TurnManager {
                         }
                     }
                     EnemyArchetype.TOXIC -> {
-                        if (dist <= 4 && eAp >= 2) {
+                        if (dist <= 4 && eAp >= 2 && visible) {
                             enemyLogs.add("TOXIC // ${enemy.name} fired Toxic Dart at player!")
                             mutableSurfaces[Pair(currentPx, currentPy)] = TileSurface(SurfaceType.POISON, 3)
                             applyDamageToPlayer(14, enemyLogs)
@@ -256,7 +267,7 @@ class TurnManager {
                         }
                     }
                     EnemyArchetype.RANGED -> {
-                        if (dist <= 5 && eAp >= 2) {
+                        if (dist <= 5 && eAp >= 2 && visible) {
                             enemyLogs.add("SNIPE // ${enemy.name} shot laser at player!")
                             applyDamageToPlayer(16, enemyLogs)
                             eAp -= 2
@@ -272,7 +283,7 @@ class TurnManager {
                         }
                     }
                     EnemyArchetype.MELEE -> {
-                        if (dist == 1 && eAp >= 2) {
+                        if (dist == 1 && eAp >= 2 && visible) {
                             enemyLogs.add("MELEE // ${enemy.name} struck player with power blade!")
                             applyDamageToPlayer(20, enemyLogs)
                             eAp -= 2
@@ -312,12 +323,13 @@ class TurnManager {
             turn = CombatTurn.PLAYER,
             playerAp = 6,
             roundNumber = nextRound,
-            logs = combatState.logs + enemyLogs + "--- ROUND $nextRound: YOUR TURN (6 AP) ---"
+            logs = (combatState.logs + enemyLogs + "--- ROUND $nextRound: YOUR TURN (6 AP) ---").takeLast(60)
         )
 
         return TurnStepResult(
             updatedCombatState = updatedCombat,
             updatedWorldState = updatedWorld,
+            updatedPlayerStats = currentPlayer,
             logs = enemyLogs
         )
     }

@@ -25,6 +25,8 @@ class WeatherSystem(
 
     private val listeners = mutableListOf<WeatherStateListener>()
 
+    fun restoreState(state: WeatherState) { currentState = state }
+
     fun addListener(listener: WeatherStateListener) {
         listeners.add(listener)
     }

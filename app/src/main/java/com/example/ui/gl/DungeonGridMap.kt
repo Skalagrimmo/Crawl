@@ -70,7 +70,9 @@ class DungeonGridMap(val width: Int, val height: Int) {
                     else -> GridTileType.CORRIDOR_FLOOR
                 }
 
-                tiles[y][x] = DungeonTile(
+                val old = tiles[y][x]
+                if (old.type != tileType || old.roomType != room?.type || old.surfaceType != surface || old.isWall != isWall || old.isExplored != isExplored) {
+                    tiles[y][x] = DungeonTile(
                     x = x,
                     y = y,
                     type = tileType,
@@ -78,7 +80,8 @@ class DungeonGridMap(val width: Int, val height: Int) {
                     surfaceType = surface,
                     isWall = isWall,
                     isExplored = isExplored
-                )
+                    )
+                }
             }
         }
     }

@@ -25,7 +25,9 @@ class GreetingScreenshotTest {
   fun greeting_screenshot() {
     composeTestRule.setContent {
       MyApplicationTheme {
-        val viewModel = GameViewModel()
+        val viewModel = androidx.compose.runtime.remember {
+          GameViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        }
         TerminalScreen(viewModel = viewModel)
       }
     }

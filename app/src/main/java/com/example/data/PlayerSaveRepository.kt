@@ -58,7 +58,8 @@ class PlayerSaveRepository(private val playerSaveDao: PlayerSaveDao) {
                         maxAp = e.maxAp,
                         archetype = e.archetype.name,
                         statusEffect = e.statusEffect?.name,
-                        statusTurns = e.statusTurns
+                        statusTurns = e.statusTurns,
+                        stance = e.stance.name
                     )
                 },
                 lootList = world.loot.map { LootSaveData(it.key.first, it.key.second, it.value.name) },
@@ -86,7 +87,10 @@ class PlayerSaveRepository(private val playerSaveDao: PlayerSaveDao) {
                 exploredFlat = world.explored.flatMap { it.toList() },
                 wallsFlat = world.walls.flatMap { it.toList() },
                 roadFlat = world.roadTiles.flatMap { it.toList() },
-                waterFlat = world.waterTiles.flatMap { it.toList() }
+                waterFlat = world.waterTiles.flatMap { it.toList() },
+                rooms = world.rooms,
+                playerDirectionX = world.playerDirection.first,
+                playerDirectionY = world.playerDirection.second
             )
 
             val serializedWorld = worldAdapter.toJson(worldSaveData)

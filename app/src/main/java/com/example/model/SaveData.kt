@@ -28,7 +28,10 @@ data class WorldSaveData(
     val exploredFlat: List<Boolean>,
     val wallsFlat: List<Boolean>,
     val roadFlat: List<Boolean>,
-    val waterFlat: List<Boolean>
+    val waterFlat: List<Boolean>,
+    val rooms: List<RoomData> = emptyList(),
+    val playerDirectionX: Int = 0,
+    val playerDirectionY: Int = 1
 )
 
 data class EnemySaveData(
@@ -49,7 +52,8 @@ data class EnemySaveData(
     val maxAp: Int = 6,
     val archetype: String = "MELEE",
     val statusEffect: String? = null,
-    val statusTurns: Int = 0
+    val statusTurns: Int = 0,
+    val stance: String = "TACTICAL"
 )
 
 data class LootSaveData(
